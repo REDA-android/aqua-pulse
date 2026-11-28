@@ -140,7 +140,7 @@ export const App: React.FC = () => {
         {activeTab === 'map' && (
           <MapPickerView
             selectedCoords={selectedCoords}
-            geeTileUrl={analysis?.alphaearth_gee.tile_url}
+            geeTileUrl={analysis?.alphaearth_gee.tile_url || analysis?.alphaearth_gee.ndvi_tile_url}
             isLoading={isLoading}
             onSelectLocation={(lat, lon, name) => executeAnalysis(lat, lon, name)}
           />

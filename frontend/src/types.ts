@@ -68,7 +68,7 @@ export interface WeatherNextData {
 }
 
 export interface AlphaEarthData {
-  mode: 'live_gee' | 'gee_auth_needed';
+  mode: 'live_gee' | 'live_nasa_gibs';
   project_id?: string;
   dataset_id: string;
   years: number[];
@@ -77,8 +77,10 @@ export interface AlphaEarthData {
   p90_cosine_drift: number | null;
   tile_url: string | null;
   ndwi_tile_url: string | null;
+  smap_soil_tile_url: string;
+  ndvi_tile_url: string;
+  lst_tile_url: string;
   status_message: string;
-  auth_detail?: string;
   gee_editor_script: string;
 }
 
