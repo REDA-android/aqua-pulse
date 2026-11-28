@@ -1,23 +1,35 @@
 import React, { useCallback, useState } from 'react';
-import { Droplets, Loader2, AlertTriangle, RotateCcw } from 'lucide-react';
-import { AnalysisResponse, MobileTab } from './types';
+import { MorphIcon } from 'morphicons/react';
+import {
+  Droplets,
+  Loader2,
+  AlertTriangle,
+  RotateCcw,
+  Activity,
+  Satellite,
+  Database,
+  Sparkles,
+} from 'lucide';
+import { AnalysisResponse, MobileTab, SpectralIndexItem } from './types';
 import { runHydricAnalysis } from './services/api';
 import { MapPickerView } from './components/MapPickerView';
 import { TelemetryView } from './components/TelemetryView';
 import { AlphaEarthView } from './components/AlphaEarthView';
+import { CatalogView } from './components/CatalogView';
 import { GemmaBriefView } from './components/GemmaBriefView';
 import { BottomNav } from './components/BottomNav';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<MobileTab>('map');
   const [selectedCoords, setSelectedCoords] = useState<{ lat: number; lon: number; name?: string } | null>(null);
+  const [activeSpectralIndex, setActiveSpectralIndex] = useState<string>('NDWI');
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gemmaKey, setGemmaKey] = useState<string>(() => sessionStorage.getItem('aqua_gemma_key') || '');
 
   const executeAnalysis = useCallback(
-    async (lat: number, lon: number, name?: string, keyOverride?: string) => {
+    async (lat: number, lon: number, name?: string, keyOverride?: string, idxOverride?: string) => {
       setSelectedCoords({ lat, lon, name });
       setIsLoading(true);
       setError(null);
@@ -28,6 +40,7 @@ export const App: React.FC = () => {
           longitude: lon,
           place_name: name,
           radius_m: 2000,
+          spectral_index: idxOverride ?? activeSpectralIndex,
           gemma_api_key: keyOverride ?? (gemmaKey || undefined),
         });
         setAnalysis(res);
@@ -38,16 +51,13 @@ export const App: React.FC = () => {
         setIsLoading(false);
       }
     },
-    [gemmaKey]
+    [gemmaKey, activeSpectralIndex]
   );
 
   const handleSaveKey = (key: string) => {
     setGemmaKey(key);
-    if (key) {
-      sessionStorage.setItem('aqua_gemma_key', key);
-    } else {
-      sessionStorage.removeItem('aqua_gemma_key');
-    }
+    if (key) sessionStorage.setItem('aqua_gemma_key', key);
+    else sessionStorage.removeItem('aqua_gemma_key');
   };
 
   const handleReanalyze = () => {
@@ -56,24 +66,40 @@ export const App: React.FC = () => {
     }
   };
 
+  const handlePickCatalogIndex = (idx: SpectralIndexItem) => {
+    setActiveSpectralIndex(idx.short_name);
+    setActiveTab(analysis ? 'alphaearth' : 'map');
+  };
+
+  const headerMorphIcon =
+    activeTab === 'telemetry'
+      ? Activity
+      : activeTab === 'alphaearth'
+      ? Satellite
+      : activeTab === 'catalog'
+      ? Database
+      : activeTab === 'gemma'
+      ? Sparkles
+      : Droplets;
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 pb-24">
-      {/* Mobile-First Top Bar */}
+    <div className="min-h-screen text-slate-100 pb-24">
+      {/* Mobile-First Top Bar with Morphicons Brand Morphing */}
       <header
         role="banner"
-        className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur border-b border-slate-800 px-4 py-3"
+        className="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-xl border-b border-slate-800/80 px-4 py-3"
       >
         <div className="max-w-lg mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-lg shadow-cyan-500/20">
-              <Droplets className="w-5 h-5" aria-hidden="true" />
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-lg shadow-cyan-500/25">
+              <MorphIcon icon={headerMorphIcon} size={20} strokeWidth={2.4} reducedMotion="user" />
             </div>
             <div>
               <h1 className="text-base font-black tracking-tight text-white leading-none">
                 AQUA-PULSE
               </h1>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                AlphaEarth 64D × NASA POWER × WeatherNext
+              <p className="text-[10px] text-slate-400 mt-0.5 font-mono">
+                AlphaEarth 64D • NASA • WeatherNext • 280+ Indices
               </p>
             </div>
           </div>
@@ -88,40 +114,38 @@ export const App: React.FC = () => {
                 setActiveTab('map');
               }}
               aria-label="Réinitialiser l'analyse et revenir à l'état vide"
-              className="min-h-[40px] px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white flex items-center gap-1"
+              className="min-h-[40px] px-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white flex items-center gap-1"
             >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <MorphIcon icon={RotateCcw} size={14} reducedMotion="user" />
               <span>Reset</span>
             </button>
           )}
         </div>
       </header>
 
-      {/* Main Content Container (Mobile-First max-w-lg centered) */}
+      {/* Main Content Container */}
       <main role="main" className="max-w-lg mx-auto px-4 pt-4 space-y-4">
-        {/* Loading Radar Banner */}
         {isLoading && (
           <div
             role="status"
             aria-live="polite"
-            className="rounded-2xl bg-cyan-950/50 border border-cyan-500/40 p-4 flex items-center gap-3"
+            className="glass-card rounded-2xl border-cyan-500/40 p-4 flex items-center gap-3"
           >
-            <Loader2 className="w-5 h-5 text-cyan-400 animate-spin shrink-0" aria-hidden="true" />
+            <MorphIcon icon={Loader2} size={20} className="text-cyan-400 animate-spin shrink-0" reducedMotion="user" />
             <div className="text-xs">
               <p className="font-bold text-cyan-200">Interrogation satellitaire en cours...</p>
-              <p className="text-cyan-300/80">NASA POWER (30j) + WeatherNext (7j) + AlphaEarth 64D GEE</p>
+              <p className="text-cyan-300/80">NASA POWER (30j) + WeatherNext (7j) + NASA GIBS / GEE</p>
             </div>
           </div>
         )}
 
-        {/* Error Recovery Banner */}
         {error && (
           <div
             role="alert"
             className="rounded-2xl bg-rose-950/60 border border-rose-500/40 p-4 flex items-start justify-between gap-3"
           >
             <div className="flex items-start gap-2.5 text-xs text-rose-200">
-              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <MorphIcon icon={AlertTriangle} size={16} className="text-rose-400 shrink-0 mt-0.5" reducedMotion="user" />
               <span>{error}</span>
             </div>
             {selectedCoords && (
@@ -136,7 +160,6 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* Active View */}
         {activeTab === 'map' && (
           <MapPickerView
             selectedCoords={selectedCoords}
@@ -148,7 +171,20 @@ export const App: React.FC = () => {
 
         {activeTab === 'telemetry' && <TelemetryView data={analysis} />}
 
-        {activeTab === 'alphaearth' && <AlphaEarthView data={analysis} />}
+        {activeTab === 'alphaearth' && (
+          <AlphaEarthView
+            data={analysis}
+            activeSpectralIndex={activeSpectralIndex}
+            onChangeSpectralIndex={setActiveSpectralIndex}
+          />
+        )}
+
+        {activeTab === 'catalog' && (
+          <CatalogView
+            activeSpectralIndex={activeSpectralIndex}
+            onSelectSpectralIndex={handlePickCatalogIndex}
+          />
+        )}
 
         {activeTab === 'gemma' && (
           <GemmaBriefView
@@ -161,7 +197,6 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Bottom Mobile Navigation */}
       <BottomNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}

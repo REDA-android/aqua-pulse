@@ -1,4 +1,10 @@
-import { AnalysisResponse, GeocodeResult } from '../types';
+import {
+  AnalysisResponse,
+  CatalogStats,
+  GeocodeResult,
+  GeeDatasetItem,
+  SpectralIndexItem,
+} from '../types';
 
 export async function geocodePlace(query: string): Promise<GeocodeResult[]> {
   const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`);
@@ -14,6 +20,8 @@ export async function runHydricAnalysis(params: {
   longitude: number;
   place_name?: string;
   radius_m?: number;
+  spectral_index?: string;
+  threshold?: number;
   gemma_api_key?: string;
 }): Promise<AnalysisResponse> {
   const res = await fetch('/api/analyze', {
@@ -27,5 +35,52 @@ export async function runHydricAnalysis(params: {
     throw new Error(errBody.detail || `Erreur serveur (${res.status})`);
   }
 
+  return res.json();
+}
+
+export async function fetchCatalogStats(): Promise<CatalogStats> {
+  const res = await fetch('/api/catalog/stats');
+  if (!res.ok) throw new Error('Erreur chargement stats catalogue');
+  return res.json();
+}
+
+export async function fetchSpectralIndices(params: {
+  q?: string;
+  domain?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{
+  total_catalog: number;
+  total_matched: number;
+  domains: string[];
+  items: SpectralIndexItem[];
+}> {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set('q', params.q);
+  if (params.domain) qs.set('domain', params.domain);
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.offset) qs.set('offset', String(params.offset));
+
+  const res = await fetch(`/api/catalog/indices?${qs.toString()}`);
+  if (!res.ok) throw new Error('Erreur chargement indices spectraux');
+  return res.json();
+}
+
+export async function fetchGeeDatasets(params: {
+  q?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{
+  total_catalog: number;
+  total_matched: number;
+  items: GeeDatasetItem[];
+}> {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set('q', params.q);
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.offset) qs.set('offset', String(params.offset));
+
+  const res = await fetch(`/api/catalog/datasets?${qs.toString()}`);
+  if (!res.ok) throw new Error('Erreur chargement datasets GEE');
   return res.json();
 }

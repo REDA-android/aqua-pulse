@@ -10,6 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from services.alphaearth_gee import analyze_alphaearth_gee
+from services.catalog_service import (
+    get_catalog_stats,
+    query_gee_datasets,
+    query_spectral_indices,
+)
 from services.gemma_advisor import generate_gemma_brief
 from services.hydric_risk import compute_hydric_risk
 from services.nasa_power import fetch_nasa_power_agro
@@ -19,8 +24,8 @@ load_dotenv()
 
 app = FastAPI(
     title="AQUA-PULSE API",
-    description="Planetary Hydric & Drought Early-Warning Engine (AlphaEarth 64D + NASA POWER + WeatherNext + Gemma 3)",
-    version="1.0.0",
+    description="Planetary Hydric & Drought Early-Warning Engine (AlphaEarth 64D + NASA POWER + NASA GIBS + WeatherNext + Awesome Spectral Indices + GEE Catalog + Gemma 3)",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -37,6 +42,8 @@ class AnalyzeRequest(BaseModel):
     longitude: float = Field(..., ge=-180.0, le=180.0)
     place_name: Optional[str] = Field(default=None, max_length=120)
     radius_m: int = Field(default=2000, ge=500, le=20000)
+    spectral_index: str = Field(default="NDWI", max_length=32)
+    threshold: float = Field(default=0.05, ge=-1.0, le=1.0)
     gemma_api_key: Optional[str] = Field(default=None, max_length=200)
 
 
@@ -44,14 +51,50 @@ class AnalyzeRequest(BaseModel):
 def health() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "service": "AQUA-PULSE Planetary Hydric Engine",
+        "service": "AQUA-PULSE Planetary Hydric Engine v2",
         "sources": [
             "NASA POWER Agroclimatology",
+            "NASA GIBS Global Satellite Tiles (SMAP L4, MODIS NDVI 8-Day, MODIS LST 8-Day)",
             "Open-Meteo / DeepMind WeatherNext",
             "Google DeepMind AlphaEarth Foundations (GEE)",
+            "Awesome Spectral Indices (280+)",
+            "Awesome GEE Community Datasets (4400+)",
             "Google DeepMind Gemma 3 Cloud API",
         ],
     }
+
+
+@app.get("/api/catalog/stats")
+def catalog_stats() -> Dict[str, Any]:
+    try:
+        return get_catalog_stats()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Catalog stats error: {exc}")
+
+
+@app.get("/api/catalog/indices")
+def catalog_indices(
+    q: str = Query(default="", max_length=100),
+    domain: str = Query(default="all", max_length=40),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> Dict[str, Any]:
+    try:
+        return query_spectral_indices(q=q, domain=domain, limit=limit, offset=offset)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Spectral indices error: {exc}")
+
+
+@app.get("/api/catalog/datasets")
+def catalog_datasets(
+    q: str = Query(default="", max_length=100),
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> Dict[str, Any]:
+    try:
+        return query_gee_datasets(q=q, limit=limit, offset=offset)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"GEE datasets error: {exc}")
 
 
 @app.get("/api/geocode")
@@ -61,7 +104,7 @@ def geocode(q: str = Query(..., min_length=2, max_length=120)) -> Dict[str, Any]
         resp = requests.get(
             "https://nominatim.openstreetmap.org/search",
             params={"q": q, "format": "json", "limit": 5},
-            headers={"User-Agent": "AQUA-PULSE-HackOut2027/1.0"},
+            headers={"User-Agent": "AQUA-PULSE-HackOut2027/2.0"},
             timeout=10,
         )
         resp.raise_for_status()
@@ -119,6 +162,8 @@ def analyze_location(req: AnalyzeRequest) -> Dict[str, Any]:
             "latitude": req.latitude,
             "longitude": req.longitude,
             "radius_m": req.radius_m,
+            "spectral_index": req.spectral_index,
+            "threshold": req.threshold,
         },
         "risk": risk,
         "nasa_power": nasa,

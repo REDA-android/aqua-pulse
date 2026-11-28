@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "leaflet": "^1.9.4",
+    "lucide": "^1.83.0",
     "lucide-react": "^0.475.0",
+    "morphicons": "^2.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

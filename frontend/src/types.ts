@@ -97,6 +97,8 @@ export interface AnalysisResponse {
     latitude: number;
     longitude: number;
     radius_m: number;
+    spectral_index?: string;
+    threshold?: number;
   };
   risk: HydricRisk;
   nasa_power: NasaPowerData;
@@ -111,4 +113,32 @@ export interface GeocodeResult {
   longitude: number;
 }
 
-export type MobileTab = 'map' | 'telemetry' | 'alphaearth' | 'gemma';
+export interface SpectralIndexItem {
+  short_name: string;
+  long_name: string;
+  formula: string;
+  bands: string[];
+  application_domain: string;
+  platforms: string[];
+  reference: string;
+}
+
+export interface GeeDatasetItem {
+  id: string;
+  title: string;
+  type: string;
+  provider: string;
+  tags: string[];
+  docs: string;
+  sample_code: string;
+  start_date: string;
+  end_date: string;
+}
+
+export interface CatalogStats {
+  spectral_indices_total: number;
+  water_indices_total: number;
+  gee_datasets_total: number;
+}
+
+export type MobileTab = 'map' | 'telemetry' | 'alphaearth' | 'catalog' | 'gemma';
