@@ -17,18 +17,21 @@ import { GeocodeResult } from '../types';
 
 interface Props {
   selectedCoords: { lat: number; lon: number; name?: string } | null;
+  geeTileUrl?: string | null;
   isLoading: boolean;
   onSelectLocation: (lat: number, lon: number, name?: string) => void;
 }
 
 export const MapPickerView: React.FC<Props> = ({
   selectedCoords,
+  geeTileUrl,
   isLoading,
   onSelectLocation,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.CircleMarker | null>(null);
+  const geeOverlayRef = useRef<L.TileLayer | null>(null);
   const fallbackInputRef = useRef<HTMLInputElement>(null);
 
   const [query, setQuery] = useState('');
@@ -88,6 +91,18 @@ export const MapPickerView: React.FC<Props> = ({
 
     map.flyTo([selectedCoords.lat, selectedCoords.lon], 11, { duration: 1.0 });
   }, [selectedCoords]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (geeOverlayRef.current) {
+      geeOverlayRef.current.remove();
+      geeOverlayRef.current = null;
+    }
+    if (geeTileUrl) {
+      geeOverlayRef.current = L.tileLayer(geeTileUrl, { opacity: 0.75, maxZoom: 18 }).addTo(map);
+    }
+  }, [geeTileUrl]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
