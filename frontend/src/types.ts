@@ -1,0 +1,109 @@
+export type RiskLevel = 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL';
+
+export interface RiskFactor {
+  name: string;
+  value: string;
+  contribution: number;
+  max: number;
+}
+
+export interface HydricRisk {
+  score: number;
+  level: RiskLevel;
+  label: string;
+  factors: RiskFactor[];
+}
+
+export interface NasaPoint {
+  date: string;
+  soil_wetness_top: number | null;
+  soil_wetness_root: number | null;
+  precip_mm: number | null;
+  temp_max_c: number | null;
+  solar_mj_m2: number | null;
+}
+
+export interface NasaPowerData {
+  source: string;
+  window: {
+    start: string;
+    end: string;
+    days_with_data: number;
+  };
+  summary: {
+    mean_soil_wetness_top: number | null;
+    mean_soil_wetness_root: number | null;
+    latest_soil_wetness_root: number | null;
+    total_precip_30d_mm: number;
+    mean_temp_max_c: number | null;
+    peak_temp_max_c: number | null;
+  };
+  series: NasaPoint[];
+}
+
+export interface WeatherDay {
+  date: string;
+  temp_max_c: number | null;
+  temp_min_c: number | null;
+  precip_mm: number;
+  et0_mm: number;
+  water_balance_mm: number;
+  wind_max_kmh: number | null;
+}
+
+export interface WeatherNextData {
+  source: string;
+  timezone: string;
+  elevation_m: number | null;
+  summary: {
+    total_precip_7d_mm: number;
+    total_et0_7d_mm: number;
+    net_water_balance_7d_mm: number;
+    max_temp_7d_c: number | null;
+    max_wind_7d_kmh: number | null;
+    mean_soil_moisture_top_m3: number | null;
+    mean_relative_humidity_pct: number | null;
+  };
+  series: WeatherDay[];
+}
+
+export interface AlphaEarthData {
+  mode: 'live_gee' | 'gee_script_ready';
+  dataset_id: string;
+  years: number[];
+  radius_m: number;
+  mean_cosine_drift: number | null;
+  p90_cosine_drift: number | null;
+  status_message: string;
+  auth_detail?: string;
+  gee_editor_script: string;
+}
+
+export interface GemmaAdvisorData {
+  engine: string;
+  mode: 'cloud_gemma' | 'deterministic_ready' | 'deterministic_fallback';
+  error?: string;
+  brief: string;
+}
+
+export interface AnalysisResponse {
+  location: {
+    name: string;
+    latitude: number;
+    longitude: number;
+    radius_m: number;
+  };
+  risk: HydricRisk;
+  nasa_power: NasaPowerData;
+  weathernext: WeatherNextData;
+  alphaearth_gee: AlphaEarthData;
+  gemma_advisor: GemmaAdvisorData;
+}
+
+export interface GeocodeResult {
+  name: string;
+  latitude: number;
+  longitude: number;
+}
+
+export type MobileTab = 'map' | 'telemetry' | 'alphaearth' | 'gemma';

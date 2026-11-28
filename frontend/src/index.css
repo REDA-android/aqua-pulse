@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body {
+    background-color: #020617;
+    color: #f8fafc;
+    overscroll-behavior-y: none;
+  }
+
+  :focus-visible {
+    outline: 3px solid #38bdf8 !important;
+    outline-offset: 2px !important;
+  }
+}
+
+.leaflet-container {
+  background: #020617 !important;
+  font-family: inherit !important;
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
