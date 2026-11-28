@@ -1,27 +1,37 @@
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 
 DEFAULT_GEE_PROJECT = os.getenv("GEE_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT") or "perceptive-robot-tdpgw"
 
-# Public, zero-auth, live NASA GIBS global satellite tile layers (always 200 OK for judges on any device)
-NASA_GIBS_LAYERS = {
-    "smap_soil_tile_url": (
-        "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
-        "SMAP_L4_Analyzed_Root_Zone_Soil_Moisture/default/default/"
-        "GoogleMapsCompatible_Level6/{z}/{y}/{x}.png"
-    ),
-    "ndvi_tile_url": (
-        "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
-        "MODIS_Terra_NDVI_8Day/default/default/"
-        "GoogleMapsCompatible_Level9/{z}/{y}/{x}.png"
-    ),
-    "lst_tile_url": (
-        "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
-        "MODIS_Terra_Land_Surface_Temp_Day/default/default/"
-        "GoogleMapsCompatible_Level7/{z}/{y}/{x}.png"
-    ),
-}
+
+def _build_nasa_gibs_layers() -> Dict[str, str]:
+    """
+    Public, zero-auth, gap-free NASA GIBS global satellite composite tile layers.
+    Uses completed composite dates (today-5d for SMAP L4, today-16d for MODIS 8-day)
+    to avoid single-day orbital swath/scanline gaps.
+    """
+    now = datetime.now(timezone.utc)
+    d5 = (now - timedelta(days=5)).strftime("%Y-%m-%d")
+    d16 = (now - timedelta(days=16)).strftime("%Y-%m-%d")
+    return {
+        "smap_soil_tile_url": (
+            f"https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
+            f"SMAP_L4_Analyzed_Root_Zone_Soil_Moisture/default/{d5}/"
+            f"GoogleMapsCompatible_Level6/{{z}}/{{y}}/{{x}}.png"
+        ),
+        "ndvi_tile_url": (
+            f"https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
+            f"MODIS_Terra_NDVI_8Day/default/{d16}/"
+            f"GoogleMapsCompatible_Level9/{{z}}/{{y}}/{{x}}.png"
+        ),
+        "lst_tile_url": (
+            f"https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
+            f"MODIS_Terra_L3_Land_Surface_Temp_8Day_Day/default/{d16}/"
+            f"GoogleMapsCompatible_Level7/{{z}}/{{y}}/{{x}}.png"
+        ),
+    }
 
 
 def _init_earth_engine() -> str:
@@ -149,7 +159,7 @@ def analyze_alphaearth_gee(
             "p90_cosine_drift": round(float(p90_drift), 4) if p90_drift is not None else None,
             "tile_url": tile_url,
             "ndwi_tile_url": ndwi_tile_url,
-            **NASA_GIBS_LAYERS,
+            **_build_nasa_gibs_layers(),
             "status_message": "Couches satellites GEE AlphaEarth 64D + NASA GIBS actives en temps réel.",
             "gee_editor_script": script,
         }
@@ -157,14 +167,14 @@ def analyze_alphaearth_gee(
         return {
             "mode": "live_nasa_gibs",
             "project_id": DEFAULT_GEE_PROJECT,
-            "dataset_id": "NASA GIBS (SMAP L4 + MODIS NDVI + MODIS LST) & GEE AlphaEarth",
+            "dataset_id": "NASA GIBS (SMAP L4 + MODIS NDVI 8-Day + MODIS LST 8-Day) & GEE AlphaEarth",
             "years": [year_start, year_end],
             "radius_m": radius_m,
             "mean_cosine_drift": None,
             "p90_cosine_drift": None,
             "tile_url": None,
             "ndwi_tile_url": None,
-            **NASA_GIBS_LAYERS,
+            **_build_nasa_gibs_layers(),
             "status_message": "Couches satellitaires NASA GIBS actives en direct (aucune connexion requise).",
             "gee_editor_script": script,
         }
