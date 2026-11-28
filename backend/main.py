@@ -18,6 +18,7 @@ from services.catalog_service import (
 from services.gemma_advisor import generate_gemma_brief
 from services.hydric_risk import compute_hydric_risk
 from services.nasa_power import fetch_nasa_power_agro
+from services.planetary_tiles import get_live_spectral_tile
 from services.weathernext import fetch_weathernext_forecast
 
 load_dotenv()
@@ -97,13 +98,28 @@ def catalog_datasets(
         raise HTTPException(status_code=502, detail=f"GEE datasets error: {exc}")
 
 
+@app.get("/api/spectral/tile")
+def spectral_tile(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+    index: str = Query(default="NDWI", min_length=1, max_length=40),
+) -> Dict[str, Any]:
+    """Computes a live Sentinel-2 L2A spectral index tile URL via Microsoft Planetary Computer."""
+    try:
+        return get_live_spectral_tile(lat=lat, lon=lon, index_name=index)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Planetary Computer tile error: {exc}")
+
+
 @app.get("/api/geocode")
 def geocode(q: str = Query(..., min_length=2, max_length=120)) -> Dict[str, Any]:
     """Real geocoding via OpenStreetMap Nominatim."""
     try:
         resp = requests.get(
             "https://nominatim.openstreetmap.org/search",
-            params={"q": q, "format": "json", "limit": 5},
+            params={"q": q, "format": "json", "limit": 5, "accept-language": "fr,en"},
             headers={"User-Agent": "AQUA-PULSE-HackOut2027/2.0"},
             timeout=10,
         )

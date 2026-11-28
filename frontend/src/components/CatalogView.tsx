@@ -1,17 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { MorphIcon } from 'morphicons/react';
-import { Database, Search, X, ExternalLink, Layers, Sparkles, Loader2, ArrowRight } from 'lucide';
+import { Database, Search, X, ExternalLink, Layers, Sparkles, Loader2, Check, Play } from 'lucide';
 import { fetchCatalogStats, fetchGeeDatasets, fetchSpectralIndices } from '../services/api';
 import { CatalogStats, GeeDatasetItem, SpectralIndexItem } from '../types';
 
 interface Props {
   activeSpectralIndex: string;
-  onSelectSpectralIndex: (idx: SpectralIndexItem) => void;
+  isSpectralActive: boolean;
+  applyingIndex: string | null;
+  onApplySpectralIndex: (idx: SpectralIndexItem) => void;
 }
 
 export const CatalogView: React.FC<Props> = ({
   activeSpectralIndex,
-  onSelectSpectralIndex,
+  isSpectralActive,
+  applyingIndex,
+  onApplySpectralIndex,
 }) => {
   const [subTab, setSubTab] = useState<'indices' | 'datasets'>('indices');
   const [stats, setStats] = useState<CatalogStats | null>(null);
@@ -75,80 +79,46 @@ export const CatalogView: React.FC<Props> = ({
   };
 
   return (
-    <section aria-labelledby="catalog-heading" className="space-y-4">
-      {/* Real Catalog Hero Banner */}
-      <div className="glass-card rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-300">
-              <MorphIcon icon={subTab === 'indices' ? Layers : Database} size={18} strokeWidth={2} reducedMotion="user" />
-            </div>
-            <div>
-              <h2 id="catalog-heading" className="text-sm font-extrabold text-white">
-                Catalogue Géospatial Open-Source
-              </h2>
-              <p className="text-[11px] text-slate-400">
-                Awesome Spectral Indices & GEE Community Catalog
-              </p>
-            </div>
-          </div>
-        </div>
+    <section aria-labelledby="catalog-heading" className="space-y-3">
+      {/* Compact Catalog Switcher & Search */}
+      <div className="spatial-card rounded-2xl p-3 space-y-2.5">
+        <h2 id="catalog-heading" className="sr-only">
+          Catalogue Géospatial Open-Source
+        </h2>
 
-        {/* Live Counts */}
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-2">
-            <span className="text-base font-black text-cyan-400 font-mono">
-              {stats ? stats.spectral_indices_total : '—'}
-            </span>
-            <span className="block text-[10px] text-slate-400">Indices Spectraux</span>
-          </div>
-          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-2">
-            <span className="text-base font-black text-emerald-400 font-mono">
-              {stats ? stats.water_indices_total : '—'}
-            </span>
-            <span className="block text-[10px] text-slate-400">Indices Eau</span>
-          </div>
-          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-2">
-            <span className="text-base font-black text-sky-400 font-mono">
-              {stats ? stats.gee_datasets_total.toLocaleString('fr-FR') : '—'}
-            </span>
-            <span className="block text-[10px] text-slate-400">Datasets GEE</span>
-          </div>
-        </div>
-
-        {/* Sub-Tab Switcher */}
-        <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Sections du catalogue">
+        {/* Segmented Sub-Tab */}
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#060a14] border border-white/[0.06]" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'indices'}
             onClick={() => setSubTab('indices')}
-            className={`min-h-[44px] rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
+            className={`h-8 rounded-lg text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5 ${
               subTab === 'indices'
-                ? 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-lg shadow-cyan-500/20'
-                : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                ? 'bg-white/12 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={Layers} size={15} strokeWidth={2.2} reducedMotion="user" />
-            <span>Indices ({stats?.spectral_indices_total ?? 280})</span>
+            <MorphIcon icon={Layers} size={13} reducedMotion="user" />
+            <span>Indices ({stats?.spectral_indices_total ?? '—'})</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'datasets'}
             onClick={() => setSubTab('datasets')}
-            className={`min-h-[44px] rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
+            className={`h-8 rounded-lg text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5 ${
               subTab === 'datasets'
-                ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20'
-                : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                ? 'bg-white/12 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={Database} size={15} strokeWidth={2.2} reducedMotion="user" />
-            <span>GEE ({stats?.gee_datasets_total ?? 4401})</span>
+            <MorphIcon icon={Database} size={13} reducedMotion="user" />
+            <span>GEE ({stats ? stats.gee_datasets_total.toLocaleString('fr-FR') : '—'})</span>
           </button>
         </div>
 
-        {/* Search Input with MorphIcon Search <-> X */}
+        {/* Search Input */}
         <div className="relative">
           <input
             id="catalog-search-input"
@@ -158,34 +128,34 @@ export const CatalogView: React.FC<Props> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               subTab === 'indices'
-                ? 'Filtrer indices (ex: NDWI, MNDWI, NDVI, sécheresse)...'
-                : 'Filtrer 4 401 datasets GEE (ex: water, drought, flood, soil)...'
+                ? 'Filtrer NDWI, MNDWI, NDVI, sécheresse...'
+                : 'Filtrer 4 401 datasets GEE (water, soil, flood)...'
             }
             aria-label="Rechercher dans le catalogue géospatial"
-            className="w-full min-h-[46px] pl-4 pr-11 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-400 focus:border-cyan-400"
+            className="w-full h-9 pl-3 pr-9 rounded-xl bg-[#060a14] border border-white/10 text-xs text-white placeholder-slate-500 focus:border-sky-400"
           />
           <button
             type="button"
             onClick={() => query && setQuery('')}
-            aria-label={query ? 'Effacer la recherche' : 'Icône recherche'}
-            className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white"
+            aria-label={query ? 'Effacer la recherche' : 'Recherche'}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white"
           >
-            <MorphIcon icon={query ? X : Search} size={16} strokeWidth={2} reducedMotion="user" />
+            <MorphIcon icon={query ? X : Search} size={14} reducedMotion="user" />
           </button>
         </div>
 
-        {/* Domain Filter Pills for Spectral Indices */}
+        {/* Domain Filter Pills */}
         {subTab === 'indices' && (
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrer par domaine spectral">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrer par domaine spectral">
             {['all', ...domains.slice(0, 6)].map((d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setDomain(d)}
-                className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold capitalize border transition-colors ${
+                className={`h-6 px-2.5 rounded-full text-[10px] font-semibold capitalize border transition-colors ${
                   domain === d
-                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50'
-                    : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+                    ? 'bg-sky-400/20 text-sky-200 border-sky-400/40'
+                    : 'bg-transparent text-slate-400 border-white/[0.08] hover:text-slate-200 hover:border-white/20'
                 }`}
               >
                 {d === 'all' ? 'Tous' : d}
@@ -196,56 +166,69 @@ export const CatalogView: React.FC<Props> = ({
       </div>
 
       {/* Results Count */}
-      <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+      <div className="flex items-center justify-between text-[10.5px] font-mono text-slate-400 px-1">
         <span>
           {subTab === 'indices'
-            ? `${indices.length} affichés sur ${indicesTotal} indices correspondants`
-            : `${datasets.length} affichés sur ${datasetsTotal} datasets GEE`}
+            ? `${indices.length} / ${indicesTotal} indices`
+            : `${datasets.length} / ${datasetsTotal} datasets GEE`}
         </span>
-        {loading && <MorphIcon icon={Loader2} size={14} className="animate-spin text-cyan-400" />}
+        {loading && <MorphIcon icon={Loader2} size={13} className="animate-spin text-sky-400" />}
       </div>
 
-      {/* Spectral Indices Cards */}
+      {/* Spectral Indices Cards with Live Apply */}
       {subTab === 'indices' && (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {indices.map((idx) => {
-            const isSelected = activeSpectralIndex === idx.short_name;
+            const isApplied = isSpectralActive && activeSpectralIndex === idx.short_name;
+            const isBusy = applyingIndex === idx.short_name;
             return (
               <article
                 key={idx.short_name}
-                className={`glass-card rounded-2xl p-3.5 space-y-2 transition-all ${
-                  isSelected ? 'border-cyan-400/70 ring-1 ring-cyan-400/30' : ''
+                className={`spatial-card spatial-card-hover rounded-xl p-3 space-y-2 ${
+                  isApplied ? 'border-sky-400/50 bg-sky-500/[0.07]' : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-black text-cyan-300">{idx.short_name}</span>
-                      <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold text-sky-300">{idx.short_name}</span>
+                      <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300">
                         {idx.application_domain}
                       </span>
                     </div>
-                    <h3 className="text-xs font-semibold text-white mt-0.5">{idx.long_name}</h3>
+                    <h3 className="text-xs font-medium text-white mt-0.5 leading-snug">{idx.long_name}</h3>
                   </div>
+
                   <button
                     type="button"
-                    onClick={() => onSelectSpectralIndex(idx)}
-                    aria-label={`Utiliser l'indice ${idx.short_name} sur la carte`}
-                    className="min-h-[38px] px-3 rounded-lg bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-cyan-500/40 text-[11px] font-bold flex items-center gap-1 shrink-0 transition-colors"
+                    disabled={Boolean(applyingIndex)}
+                    onClick={() => onApplySpectralIndex(idx)}
+                    aria-label={`Appliquer l'indice ${idx.short_name} en direct sur la carte Sentinel-2`}
+                    className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 transition-all disabled:opacity-50 ${
+                      isApplied
+                        ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-sm'
+                    }`}
                   >
-                    <span>Appliquer</span>
-                    <MorphIcon icon={ArrowRight} size={13} strokeWidth={2.5} reducedMotion="user" />
+                    <MorphIcon
+                      icon={isBusy ? Loader2 : isApplied ? Check : Play}
+                      size={12}
+                      strokeWidth={2.4}
+                      className={isBusy ? 'animate-spin' : ''}
+                      reducedMotion="user"
+                    />
+                    <span>{isBusy ? 'Calcul...' : isApplied ? 'Actif' : 'Appliquer'}</span>
                   </button>
                 </div>
 
-                <div className="p-2 rounded-lg bg-slate-950/90 border border-slate-800/90 text-[11px] font-mono text-emerald-300 overflow-x-auto">
+                <div className="px-2.5 py-1.5 rounded-lg bg-[#050811] border border-white/[0.06] text-[10.5px] font-mono text-emerald-300/90 overflow-x-auto scroller">
                   {idx.formula}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
                   <div className="flex flex-wrap gap-1">
-                    {idx.platforms.slice(0, 4).map((p) => (
-                      <span key={p} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800">
+                    {idx.platforms.slice(0, 3).map((p) => (
+                      <span key={p} className="px-1.5 py-0.5 rounded bg-white/[0.04] text-slate-400">
                         {p}
                       </span>
                     ))}
@@ -255,10 +238,10 @@ export const CatalogView: React.FC<Props> = ({
                       href={idx.reference}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-cyan-400 hover:underline inline-flex items-center gap-1"
+                      className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-1"
                     >
                       <span>DOI</span>
-                      <MorphIcon icon={ExternalLink} size={11} reducedMotion="user" />
+                      <MorphIcon icon={ExternalLink} size={10} reducedMotion="user" />
                     </a>
                   )}
                 </div>
@@ -268,52 +251,40 @@ export const CatalogView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* GEE Community Datasets Cards */}
+      {/* GEE Community Datasets */}
       {subTab === 'datasets' && (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {datasets.map((ds, i) => (
-            <article key={`${ds.id}-${i}`} className="glass-card rounded-2xl p-3.5 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                    {ds.type}
-                  </span>
-                  <h3 className="text-xs font-bold text-white mt-1 leading-snug">{ds.title}</h3>
-                  <p className="text-[10px] font-mono text-cyan-300/90 break-all mt-0.5">{ds.id}</p>
-                </div>
+            <article key={`${ds.id}-${i}`} className="spatial-card spatial-card-hover rounded-xl p-3 space-y-2">
+              <div className="min-w-0">
+                <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                  {ds.type}
+                </span>
+                <h3 className="text-xs font-semibold text-white mt-1 leading-snug">{ds.title}</h3>
+                <p className="text-[10px] font-mono text-sky-300/80 break-all mt-0.5">{ds.id}</p>
               </div>
 
-              {ds.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {ds.tags.map((t) => (
-                    <span key={t} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">
-                      #{t}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px]">
-                <span className="text-slate-400 truncate max-w-[180px]">{ds.provider || 'GEE Community'}</span>
-                <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06] text-[10.5px]">
+                <span className="text-slate-500 truncate max-w-[150px]">{ds.provider || 'GEE Community'}</span>
+                <div className="flex items-center gap-2.5">
                   {ds.docs && (
                     <a
                       href={ds.docs}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-cyan-400 hover:underline inline-flex items-center gap-1 font-semibold"
+                      className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 font-medium"
                     >
                       <span>Docs</span>
-                      <MorphIcon icon={ExternalLink} size={12} reducedMotion="user" />
+                      <MorphIcon icon={ExternalLink} size={11} reducedMotion="user" />
                     </a>
                   )}
                   <a
                     href={`https://code.earthengine.google.com/?asset=${encodeURIComponent(ds.id)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-emerald-400 hover:underline inline-flex items-center gap-1 font-semibold"
+                    className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 font-medium"
                   >
-                    <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
+                    <MorphIcon icon={Sparkles} size={11} reducedMotion="user" />
                     <span>GEE</span>
                   </a>
                 </div>
@@ -323,17 +294,17 @@ export const CatalogView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Load More Button */}
+      {/* Load More */}
       {((subTab === 'indices' && indices.length < indicesTotal) ||
         (subTab === 'datasets' && datasets.length < datasetsTotal)) && (
         <button
           type="button"
           onClick={handleLoadMore}
           disabled={loading}
-          className="w-full min-h-[48px] rounded-xl bg-slate-900 border border-slate-700 hover:bg-slate-800 text-xs font-bold text-slate-200 flex items-center justify-center gap-2 disabled:opacity-50"
+          className="w-full h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
         >
-          {loading ? <MorphIcon icon={Loader2} size={16} className="animate-spin" /> : null}
-          <span>Charger plus d'éléments</span>
+          {loading && <MorphIcon icon={Loader2} size={14} className="animate-spin" />}
+          <span>Charger plus</span>
         </button>
       )}
     </section>

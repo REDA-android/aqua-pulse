@@ -3,6 +3,7 @@ import {
   CatalogStats,
   GeocodeResult,
   GeeDatasetItem,
+  LiveSpectralTile,
   SpectralIndexItem,
 } from '../types';
 
@@ -35,6 +36,24 @@ export async function runHydricAnalysis(params: {
     throw new Error(errBody.detail || `Erreur serveur (${res.status})`);
   }
 
+  return res.json();
+}
+
+export async function fetchLiveSpectralTile(params: {
+  lat: number;
+  lon: number;
+  index: string;
+}): Promise<LiveSpectralTile> {
+  const qs = new URLSearchParams({
+    lat: String(params.lat),
+    lon: String(params.lon),
+    index: params.index,
+  });
+  const res = await fetch(`/api/spectral/tile?${qs.toString()}`);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.detail || `Tuile spectrale indisponible (${res.status})`);
+  }
   return res.json();
 }
 

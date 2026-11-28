@@ -2,56 +2,174 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+  --brand-accent: #38bdf8;
+  --brand-emerald: #34d399;
+  --surface-glass: rgba(8, 13, 24, 0.88);
+  --surface-glass-strong: rgba(7, 11, 21, 0.94);
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-highlight: rgba(255, 255, 255, 0.06);
+  --scrollbar-thumb: #475569;
+  --scrollbar-track: #090e1a;
+}
+
 @layer base {
-  html, body {
-    background-color: #020617;
-    background-image:
-      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(14, 165, 233, 0.16), transparent),
-      radial-gradient(ellipse 60% 35% at 85% 10%, rgba(16, 185, 129, 0.10), transparent);
-    background-attachment: fixed;
-    color: #f8fafc;
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #050811;
+    color: #f1f5f9;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    overscroll-behavior-y: none;
+    overscroll-behavior: none;
+    accent-color: var(--brand-accent);
   }
 
-  code, pre, .font-mono {
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  code,
+  pre,
+  .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   :focus-visible {
-    outline: 3px solid #38bdf8 !important;
+    outline: 2px solid var(--brand-accent) !important;
     outline-offset: 2px !important;
   }
 }
 
-.glass-card {
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+/* Pro Spatial Glass Surfaces */
+.spatial-panel {
+  background: var(--surface-glass);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid var(--border-hairline);
+  isolation: isolate;
+  transform: translate3d(0, 0, 0);
+  box-shadow:
+    inset 0 1px 0 var(--border-highlight),
+    0 20px 48px -12px rgba(0, 0, 0, 0.72),
+    0 4px 16px -4px rgba(0, 0, 0, 0.45);
 }
 
+.spatial-card {
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.spatial-card-hover {
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+.spatial-card-hover:hover {
+  background: rgba(20, 30, 52, 0.72);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+/* Leaflet Overrides for Pro Dark Aesthetics */
 .leaflet-container {
-  background: #020617 !important;
-  font-family: inherit !important;
+  background: #050811 !important;
+  font-family: 'Inter', sans-serif !important;
+}
+
+.leaflet-container img.leaflet-tile {
+  mix-blend-mode: normal !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(5, 8, 17, 0.82) !important;
+  color: #94a3b8 !important;
+  font-size: 10px !important;
+  border-top-left-radius: 8px;
+  padding: 2px 8px !important;
+}
+.leaflet-control-attribution a {
+  color: #94a3b8 !important;
+}
+
+/* Standard Scrollbars (WCAG >= 3:1 contrast) + Safe Legacy Fallback */
+.scroller {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+@supports not (scrollbar-color: auto) {
+  .scroller {
+    scrollbar-width: auto;
+  }
+  .scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  .scroller::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+}
+
+/* Brand-Consistent Range Sliders with @supports not fallback */
+input[type='range'] {
+  accent-color: var(--brand-accent);
+  cursor: pointer;
+}
+
+@supports not (accent-color: #38bdf8) {
+  input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 9999px;
+    background: #1e293b;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 14px;
+    width: 14px;
+    border-radius: 50%;
+    background: var(--brand-accent);
+    margin-top: -4px;
+  }
+}
+
+/* Subtle Pulse Ring for Active Target */
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
 }
 
 .safe-pb {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-}
-
-/* Custom sleek scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #020617;
-}
-::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

@@ -123,6 +123,26 @@ export interface SpectralIndexItem {
   reference: string;
 }
 
+export interface LiveSpectralTile {
+  index: string;
+  long_name: string;
+  domain: string;
+  formula: string;
+  s2_expression: string;
+  used_s2_fallback: boolean;
+  scene_id: string;
+  scene_date: string;
+  cloud_cover_pct: number;
+  bbox?: [number, number, number, number] | null;
+  tile_url: string;
+  legend: {
+    left: string;
+    right: string;
+    gradient: string;
+  };
+  source: string;
+}
+
 export interface GeeDatasetItem {
   id: string;
   title: string;
@@ -141,4 +161,6 @@ export interface CatalogStats {
   gee_datasets_total: number;
 }
 
-export type MobileTab = 'map' | 'telemetry' | 'alphaearth' | 'catalog' | 'gemma';
+export type StudioTab = 'telemetry' | 'satellite' | 'catalog' | 'gemma';
+export type BasemapId = 'sentinel2' | 'esri' | 'dark' | 'osm';
+export type MapOverlayMode = 'spectral' | 'smap' | 'ndvi' | 'lst' | 'none';
