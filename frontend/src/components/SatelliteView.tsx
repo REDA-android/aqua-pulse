@@ -37,7 +37,7 @@ interface Props {
 
 const QUICK_INDICES = ['NDWI', 'MNDWI', 'NDVI', 'NDMI', 'NBR', 'AWEInsh', 'WRI', 'BSI'];
 
-export const SatelliteView: React.FC<Props> = ({
+export const SatelliteView: React.FC<Props> = React.memo(({
   data,
   overlayMode,
   onChangeOverlayMode,
@@ -283,4 +283,4 @@ export const SatelliteView: React.FC<Props> = ({
       )}
     </section>
   );
-};
+});

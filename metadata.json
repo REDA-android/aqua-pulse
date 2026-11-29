@@ -1,0 +1,6 @@
+{
+  "name": "AQUA-PULSE",
+  "description": "Studio géospatial temps réel : Sentinel-2, AlphaEarth 64D, NASA POWER, WeatherNext, 280+ Indices Spectraux & Gemma 3.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

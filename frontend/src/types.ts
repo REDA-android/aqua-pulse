@@ -161,6 +161,40 @@ export interface CatalogStats {
   gee_datasets_total: number;
 }
 
-export type StudioTab = 'telemetry' | 'satellite' | 'catalog' | 'gemma';
-export type BasemapId = 'sentinel2' | 'esri' | 'dark' | 'osm';
+export type AssistantMode = 'standard' | 'fast' | 'search' | 'maps';
+
+export interface GroundingSource {
+  type: 'web' | 'maps';
+  title: string;
+  uri: string;
+  snippet?: string;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+  mode: AssistantMode;
+  model?: string;
+  sources?: GroundingSource[];
+  searchQueries?: string[];
+  createdAt: number;
+}
+
+export interface SavedAnalysisDoc {
+  id: string;
+  ownerId: string;
+  placeName: string;
+  latitude: number;
+  longitude: number;
+  riskScore: number;
+  riskLevel: RiskLevel;
+  riskLabel: string;
+  spectralIndex: string;
+  notes?: string;
+  updatedAtMs: number;
+}
+
+export type StudioTab = 'telemetry' | 'satellite' | 'catalog' | 'assistant';
+export type BasemapId = 'sentinel2' | 'esri' | 'dark' | 'osm' | 'google';
 export type MapOverlayMode = 'spectral' | 'smap' | 'ndvi' | 'lst' | 'none';

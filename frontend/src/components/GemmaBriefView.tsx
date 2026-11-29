@@ -1,32 +1,19 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { MorphIcon } from 'morphicons/react';
-import { Sparkles, KeyRound, RefreshCw, Loader2, Eye, EyeOff } from 'lucide';
+import { Sparkles, RefreshCw, Loader2 } from 'lucide';
 import { AnalysisResponse } from '../types';
 
 interface Props {
   data: AnalysisResponse | null;
-  gemmaKey: string;
-  onSaveKey: (key: string) => void;
-  onReanalyzeWithKey: () => void;
+  onReanalyze: () => void;
   isLoading: boolean;
 }
 
-export const GemmaBriefView: React.FC<Props> = ({
+export const GemmaBriefView: React.FC<Props> = React.memo(({
   data,
-  gemmaKey,
-  onSaveKey,
-  onReanalyzeWithKey,
+  onReanalyze,
   isLoading,
 }) => {
-  const [draftKey, setDraftKey] = useState(gemmaKey);
-  const [showKey, setShowKey] = useState(false);
-
-  const handleApply = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSaveKey(draftKey.trim());
-    if (data) onReanalyzeWithKey();
-  };
-
   return (
     <section aria-labelledby="gemma-heading" className="space-y-3.5">
       {!data ? (
@@ -53,61 +40,26 @@ export const GemmaBriefView: React.FC<Props> = ({
                 {data.location.name}
               </h2>
             </div>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.05] text-slate-400 shrink-0">
-              {data.gemma_advisor.engine.split(' ')[0]}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.05] text-slate-400">
+                {data.gemma_advisor.engine.split(' ')[0]}
+              </span>
+              <button
+                type="button"
+                onClick={onReanalyze}
+                disabled={isLoading}
+                aria-label="Actualiser le briefing"
+                className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 hover:text-white inline-flex items-center justify-center transition-colors disabled:opacity-50"
+              >
+                <MorphIcon icon={isLoading ? Loader2 : RefreshCw} size={13} className={isLoading ? 'animate-spin' : ''} reducedMotion="user" />
+              </button>
+            </div>
           </div>
           <div className="text-xs text-slate-200 whitespace-pre-line leading-relaxed">
             {data.gemma_advisor.brief}
           </div>
         </article>
       )}
-
-      {/* Optional Cloud API Key Configuration in clean <details> */}
-      <details className="spatial-card rounded-2xl overflow-hidden">
-        <summary className="px-3.5 py-3 text-xs font-medium text-slate-300 hover:text-white cursor-pointer flex items-center justify-between select-none list-none">
-          <span className="flex items-center gap-2">
-            <MorphIcon icon={KeyRound} size={14} className="text-sky-400" reducedMotion="user" />
-            <span>Clé Google AI Studio (Gemma 3 Cloud)</span>
-          </span>
-          <span className="text-[10px] font-mono text-slate-500">{gemmaKey ? 'Configurée' : 'Optionnel'}</span>
-        </summary>
-        <form onSubmit={handleApply} className="p-3.5 pt-2 border-t border-white/[0.06] space-y-2.5 bg-[#060a14]">
-          <p className="text-[11px] text-slate-400 leading-relaxed">
-            Entrez une clé gratuite <code>aistudio.google.com</code> pour activer <strong>gemma-3-27b-it</strong> dans le cloud.
-          </p>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <input
-                id="gemma-api-key-input"
-                name="gemma_api_key"
-                type={showKey ? 'text' : 'password'}
-                value={draftKey}
-                onChange={(e) => setDraftKey(e.target.value)}
-                placeholder="AIzaSy..."
-                aria-label="Clé API Google AI Studio"
-                className="w-full h-9 pl-3 pr-9 rounded-xl bg-[#0a0f1c] border border-white/10 text-xs text-white placeholder-slate-500 focus:border-sky-400"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((s) => !s)}
-                aria-label={showKey ? 'Masquer la clé' : 'Afficher la clé'}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white"
-              >
-                <MorphIcon icon={showKey ? EyeOff : Eye} size={14} reducedMotion="user" />
-              </button>
-            </div>
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="h-9 px-3.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              <MorphIcon icon={isLoading ? Loader2 : RefreshCw} size={13} className={isLoading ? 'animate-spin' : ''} reducedMotion="user" />
-              <span>Activer</span>
-            </button>
-          </div>
-        </form>
-      </details>
     </section>
   );
-};
+});

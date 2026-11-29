@@ -1,0 +1,376 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import type { Request, Response } from 'express';
+import cors from 'cors';
+
+import {
+  normalizeAssistantMode,
+  runAssistantChat,
+  sanitizeChatHistory,
+} from './server/services/aiAssistant.ts';
+import type { AssistantLocationContext } from './server/services/aiAssistant.ts';
+import { attachLiveVoiceBridge } from './server/services/liveVoiceBridge.ts';
+import { analyzeAlphaEarthGee } from './server/services/alphaEarthGee.ts';
+import { TtlCache } from './server/services/cache.ts';
+import {
+  getCatalogStats,
+  queryGeeDatasets,
+  querySpectralIndices,
+  warmCatalogCache,
+} from './server/services/catalogService.ts';
+import {
+  buildFastDeterministicBrief,
+  generateGemmaBrief,
+} from './server/services/gemmaAdvisor.ts';
+import type { GemmaAdvisorData } from './server/services/gemmaAdvisor.ts';
+import { computeHydricRisk } from './server/services/hydricRisk.ts';
+import { fetchNasaPowerAgro } from './server/services/nasaPower.ts';
+import { getLiveSpectralTile } from './server/services/planetaryTiles.ts';
+import { fetchWeatherNextForecast } from './server/services/weatherNext.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+const geocodeCache = new TtlCache<{ name: string; latitude: number; longitude: number }[]>(
+  15 * 60 * 1000,
+  200
+);
+const gemmaBriefCache = new TtlCache<GemmaAdvisorData>(15 * 60 * 1000, 100);
+
+function parseBoundedInt(raw: unknown, fallback: number, min: number, max: number): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(num)));
+}
+
+function parseCoord(raw: unknown, min: number, max: number): number | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return num;
+}
+
+async function createApp() {
+  const app = express();
+  app.use(cors());
+  app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      service: 'AQUA-PULSE Planetary Hydric Engine v2',
+      sources: [
+        'NASA POWER Agroclimatology',
+        'NASA GIBS Global Satellite Tiles (SMAP L4, MODIS NDVI 8-Day, MODIS LST 8-Day)',
+        'Open-Meteo / DeepMind WeatherNext',
+        'Google DeepMind AlphaEarth Foundations (GEE)',
+        'Awesome Spectral Indices (280+)',
+        'Awesome GEE Community Datasets (4400+)',
+        'Google DeepMind Gemma 3 Cloud API',
+      ],
+    });
+  });
+
+  app.get('/api/catalog/stats', async (_req: Request, res: Response) => {
+    try {
+      const stats = await getCatalogStats();
+      res.json(stats);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: `Catalog stats error: ${msg}` });
+    }
+  });
+
+  app.get('/api/catalog/indices', async (req: Request, res: Response) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+      const domain = typeof req.query.domain === 'string' ? req.query.domain.slice(0, 40) : 'all';
+      const limit = parseBoundedInt(req.query.limit, 30, 1, 100);
+      const offset = parseBoundedInt(req.query.offset, 0, 0, 10000);
+      const result = await querySpectralIndices(q, domain, limit, offset);
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: `Spectral indices error: ${msg}` });
+    }
+  });
+
+  app.get('/api/catalog/datasets', async (req: Request, res: Response) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+      const limit = parseBoundedInt(req.query.limit, 24, 1, 100);
+      const offset = parseBoundedInt(req.query.offset, 0, 0, 100000);
+      const result = await queryGeeDatasets(q, limit, offset);
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: `GEE datasets error: ${msg}` });
+    }
+  });
+
+  app.get('/api/spectral/tile', async (req: Request, res: Response) => {
+    const lat = parseCoord(req.query.lat, -90, 90);
+    const lon = parseCoord(req.query.lon, -180, 180);
+    const index =
+      typeof req.query.index === 'string' && req.query.index.trim()
+        ? req.query.index.trim().slice(0, 40)
+        : 'NDWI';
+
+    if (lat === null || lon === null) {
+      res.status(400).json({ detail: 'Invalid latitude or longitude.' });
+      return;
+    }
+
+    try {
+      const tile = await getLiveSpectralTile(lat, lon, index);
+      res.json(tile);
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode === 404 ? 404 : 502;
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(status).json({
+        detail: status === 404 ? msg : `Planetary Computer tile error: ${msg}`,
+      });
+    }
+  });
+
+  app.get('/api/geocode', async (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+    if (q.length < 2) {
+      res.status(400).json({ detail: 'Query must be at least 2 characters.' });
+      return;
+    }
+
+    try {
+      const results = await geocodeCache.getOrCompute(q.toLowerCase(), async () => {
+        const params = new URLSearchParams({
+          q,
+          format: 'json',
+          limit: '5',
+          'accept-language': 'fr,en',
+        });
+        const resp = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+          headers: { 'User-Agent': 'AQUA-PULSE-HackOut2027/2.0' },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!resp.ok) {
+          throw new Error(`Nominatim HTTP ${resp.status}`);
+        }
+        const items = (await resp.json()) as { display_name?: string; lat: string; lon: string }[];
+        return items.map((item) => ({
+          name: item.display_name ?? '',
+          latitude: Number(item.lat),
+          longitude: Number(item.lon),
+        }));
+      });
+      res.json({ query: q, results });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: `Geocoding error: ${msg}` });
+    }
+  });
+
+  app.post('/api/analyze', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const lat = parseCoord(body.latitude, -90, 90);
+    const lon = parseCoord(body.longitude, -180, 180);
+
+    if (lat === null || lon === null) {
+      res.status(400).json({ detail: 'Valid latitude and longitude are required.' });
+      return;
+    }
+
+    const placeName =
+      typeof body.place_name === 'string' && body.place_name.trim()
+        ? body.place_name.trim().slice(0, 120)
+        : `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    const radiusM = parseBoundedInt(body.radius_m, 2000, 500, 20000);
+    const spectralIndex =
+      typeof body.spectral_index === 'string' && body.spectral_index.trim()
+        ? body.spectral_index.trim().slice(0, 32)
+        : 'NDWI';
+    const rawThreshold = Number(body.threshold);
+    const threshold = Number.isFinite(rawThreshold)
+      ? Math.max(-1, Math.min(1, rawThreshold))
+      : 0.05;
+    const skipGemma = Boolean(body.skip_gemma);
+
+    // Fetch NASA POWER and WeatherNext in parallel to halve latency
+    let nasa;
+    let weather;
+    try {
+      [nasa, weather] = await Promise.all([
+        fetchNasaPowerAgro(lat, lon, 30),
+        fetchWeatherNextForecast(lat, lon, 7),
+      ]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: `Satellite/Weather API error: ${msg}` });
+      return;
+    }
+
+    const alphaearth = analyzeAlphaEarthGee(lat, lon, 2023, 2024, radiusM);
+    const risk = computeHydricRisk(nasa, weather, alphaearth);
+
+    const briefKey = `${lat.toFixed(2)},${lon.toFixed(2)},${placeName}`;
+    const cachedBrief = gemmaBriefCache.get(briefKey);
+
+    const gemma =
+      cachedBrief ??
+      (skipGemma
+        ? buildFastDeterministicBrief({ placeName, nasa, weather, risk })
+        : await gemmaBriefCache.getOrCompute(briefKey, () =>
+            generateGemmaBrief({
+              placeName,
+              lat,
+              lon,
+              nasa,
+              weather,
+              alphaearth,
+              risk,
+            })
+          ));
+
+    res.json({
+      location: {
+        name: placeName,
+        latitude: lat,
+        longitude: lon,
+        radius_m: radiusM,
+        spectral_index: spectralIndex,
+        threshold,
+      },
+      risk,
+      nasa_power: nasa,
+      weathernext: weather,
+      alphaearth_gee: alphaearth,
+      gemma_advisor: gemma,
+    });
+  });
+
+  app.post('/api/brief', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const lat = parseCoord(body.latitude, -90, 90);
+    const lon = parseCoord(body.longitude, -180, 180);
+
+    if (lat === null || lon === null) {
+      res.status(400).json({ detail: 'Valid latitude and longitude are required.' });
+      return;
+    }
+
+    const placeName =
+      typeof body.place_name === 'string' && body.place_name.trim()
+        ? body.place_name.trim().slice(0, 120)
+        : `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    const radiusM = parseBoundedInt(body.radius_m, 2000, 500, 20000);
+    const forceRefresh = Boolean(body.force_refresh);
+
+    try {
+      const [nasa, weather] = await Promise.all([
+        fetchNasaPowerAgro(lat, lon, 30),
+        fetchWeatherNextForecast(lat, lon, 7),
+      ]);
+      const alphaearth = analyzeAlphaEarthGee(lat, lon, 2023, 2024, radiusM);
+      const risk = computeHydricRisk(nasa, weather, alphaearth);
+
+      const briefKey = `${lat.toFixed(2)},${lon.toFixed(2)},${placeName}`;
+      const gemma = forceRefresh
+        ? await generateGemmaBrief({ placeName, lat, lon, nasa, weather, alphaearth, risk })
+        : await gemmaBriefCache.getOrCompute(briefKey, () =>
+            generateGemmaBrief({ placeName, lat, lon, nasa, weather, alphaearth, risk })
+          );
+
+      if (forceRefresh) {
+        gemmaBriefCache.set(briefKey, gemma);
+      }
+
+      res.json(gemma);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: `Gemma brief error: ${msg}` });
+    }
+  });
+
+  app.post('/api/chat', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) {
+      res.status(400).json({ detail: 'Message requis.' });
+      return;
+    }
+
+    const mode = normalizeAssistantMode(body.mode);
+    const history = sanitizeChatHistory(body.history);
+    const rawCtx = body.locationContext as Record<string, unknown> | undefined;
+    let locationContext: AssistantLocationContext | undefined;
+
+    if (rawCtx && typeof rawCtx === 'object') {
+      const lat = parseCoord(rawCtx.latitude, -90, 90);
+      const lon = parseCoord(rawCtx.longitude, -180, 180);
+      locationContext = {
+        placeName: typeof rawCtx.placeName === 'string' ? rawCtx.placeName.slice(0, 120) : undefined,
+        latitude: lat ?? undefined,
+        longitude: lon ?? undefined,
+        riskScore: typeof rawCtx.riskScore === 'number' ? rawCtx.riskScore : undefined,
+        riskLevel: typeof rawCtx.riskLevel === 'string' ? rawCtx.riskLevel.slice(0, 32) : undefined,
+        riskLabel: typeof rawCtx.riskLabel === 'string' ? rawCtx.riskLabel.slice(0, 120) : undefined,
+        soilWetnessRootPct:
+          typeof rawCtx.soilWetnessRootPct === 'number' ? rawCtx.soilWetnessRootPct : null,
+        precip30dMm: typeof rawCtx.precip30dMm === 'number' ? rawCtx.precip30dMm : null,
+        waterBalance7dMm:
+          typeof rawCtx.waterBalance7dMm === 'number' ? rawCtx.waterBalance7dMm : null,
+        spectralIndex:
+          typeof rawCtx.spectralIndex === 'string' ? rawCtx.spectralIndex.slice(0, 32) : undefined,
+      };
+    }
+
+    try {
+      const result = await runAssistantChat({
+        message,
+        history,
+        mode,
+        locationContext,
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: msg });
+    }
+  });
+
+  // Frontend serving: Vite middleware in dev, static build in production
+  const frontendDist = path.resolve(__dirname, 'frontend/dist');
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      configFile: path.resolve(__dirname, 'vite.config.ts'),
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else if (fs.existsSync(frontendDist)) {
+    app.use(express.static(frontendDist));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(frontendDist, 'index.html'));
+    });
+  }
+
+  return app;
+}
+
+const app = await createApp();
+const server = http.createServer(app);
+attachLiveVoiceBridge(server);
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`AQUA-PULSE server listening on http://0.0.0.0:${PORT}`);
+  // Pre-warm open-source geospatial catalogs silently in the background
+  warmCatalogCache();
+});

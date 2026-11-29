@@ -11,7 +11,7 @@ interface Props {
   onApplySpectralIndex: (idx: SpectralIndexItem) => void;
 }
 
-export const CatalogView: React.FC<Props> = ({
+export const CatalogView: React.FC<Props> = React.memo(({
   activeSpectralIndex,
   isSpectralActive,
   applyingIndex,
@@ -20,6 +20,7 @@ export const CatalogView: React.FC<Props> = ({
   const [subTab, setSubTab] = useState<'indices' | 'datasets'>('indices');
   const [stats, setStats] = useState<CatalogStats | null>(null);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [domain, setDomain] = useState('water');
 
   const [indices, setIndices] = useState<SpectralIndexItem[]>([]);
@@ -32,6 +33,11 @@ export const CatalogView: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 220);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
     fetchCatalogStats().then(setStats).catch(() => {});
   }, []);
 
@@ -40,7 +46,7 @@ export const CatalogView: React.FC<Props> = ({
     setLoading(true);
 
     if (subTab === 'indices') {
-      fetchSpectralIndices({ q: query, domain, limit: 24, offset: 0 })
+      fetchSpectralIndices({ q: debouncedQuery, domain, limit: 24, offset: 0 })
         .then((res) => {
           if (cancelled) return;
           setIndices(res.items);
@@ -49,7 +55,7 @@ export const CatalogView: React.FC<Props> = ({
         })
         .finally(() => !cancelled && setLoading(false));
     } else {
-      fetchGeeDatasets({ q: query, limit: 20, offset: 0 })
+      fetchGeeDatasets({ q: debouncedQuery, limit: 20, offset: 0 })
         .then((res) => {
           if (cancelled) return;
           setDatasets(res.items);
@@ -61,7 +67,7 @@ export const CatalogView: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [subTab, query, domain]);
+  }, [subTab, debouncedQuery, domain]);
 
   const handleLoadMore = async () => {
     setLoading(true);
@@ -309,4 +315,4 @@ export const CatalogView: React.FC<Props> = ({
       )}
     </section>
   );
-};
+});
