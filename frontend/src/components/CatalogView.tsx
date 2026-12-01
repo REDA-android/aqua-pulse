@@ -9,6 +9,8 @@ interface Props {
   isSpectralActive: boolean;
   applyingIndex: string | null;
   onApplySpectralIndex: (idx: SpectralIndexItem) => void;
+  executingGeeId?: string | null;
+  onExecuteGeeDataset?: (ds: GeeDatasetItem) => void;
 }
 
 export const CatalogView: React.FC<Props> = React.memo(({
@@ -16,6 +18,8 @@ export const CatalogView: React.FC<Props> = React.memo(({
   isSpectralActive,
   applyingIndex,
   onApplySpectralIndex,
+  executingGeeId = null,
+  onExecuteGeeDataset,
 }) => {
   const [subTab, setSubTab] = useState<'indices' | 'datasets'>('indices');
   const [stats, setStats] = useState<CatalogStats | null>(null);
@@ -85,21 +89,21 @@ export const CatalogView: React.FC<Props> = React.memo(({
   };
 
   return (
-    <section aria-labelledby="catalog-heading" className="space-y-3">
+    <section aria-labelledby="catalog-heading" className="space-y-phi-3">
       {/* Compact Catalog Switcher & Search */}
-      <div className="spatial-card rounded-2xl p-3 space-y-2.5">
+      <div className="spatial-card rounded-2xl p-phi-3 space-y-phi-2">
         <h2 id="catalog-heading" className="sr-only">
           Catalogue Géospatial Open-Source
         </h2>
 
         {/* Segmented Sub-Tab */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#060a14] border border-white/[0.06]" role="tablist">
+        <div className="grid grid-cols-2 gap-phi-1 p-1 rounded-xl bg-[#060a14] border border-white/[0.06]" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'indices'}
             onClick={() => setSubTab('indices')}
-            className={`h-8 rounded-lg text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5 ${
+            className={`h-phi-control rounded-lg text-[11px] font-semibold phi-transition flex items-center justify-center gap-1.5 ${
               subTab === 'indices'
                 ? 'bg-white/12 text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -113,7 +117,7 @@ export const CatalogView: React.FC<Props> = React.memo(({
             role="tab"
             aria-selected={subTab === 'datasets'}
             onClick={() => setSubTab('datasets')}
-            className={`h-8 rounded-lg text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5 ${
+            className={`h-phi-control rounded-lg text-[11px] font-semibold phi-transition flex items-center justify-center gap-1.5 ${
               subTab === 'datasets'
                 ? 'bg-white/12 text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -260,43 +264,66 @@ export const CatalogView: React.FC<Props> = React.memo(({
       {/* GEE Community Datasets */}
       {subTab === 'datasets' && (
         <div className="space-y-2">
-          {datasets.map((ds, i) => (
-            <article key={`${ds.id}-${i}`} className="spatial-card spatial-card-hover rounded-xl p-3 space-y-2">
-              <div className="min-w-0">
-                <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                  {ds.type}
-                </span>
-                <h3 className="text-xs font-semibold text-white mt-1 leading-snug">{ds.title}</h3>
-                <p className="text-[10px] font-mono text-sky-300/80 break-all mt-0.5">{ds.id}</p>
-              </div>
+          {datasets.map((ds, i) => {
+            const isGeeBusy = executingGeeId === ds.id;
+            return (
+              <article key={`${ds.id}-${i}`} className="spatial-card spatial-card-hover rounded-xl p-3 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                      {ds.type}
+                    </span>
+                    <h3 className="text-xs font-semibold text-white mt-1 leading-snug">{ds.title}</h3>
+                    <p className="text-[10px] font-mono text-sky-300/80 break-all mt-0.5">{ds.id}</p>
+                  </div>
+                  {onExecuteGeeDataset && (
+                    <button
+                      type="button"
+                      disabled={Boolean(executingGeeId)}
+                      onClick={() => onExecuteGeeDataset(ds)}
+                      aria-label={`Exécuter le dataset GEE ${ds.title} sur la carte`}
+                      className="h-8 px-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 transition-all disabled:opacity-50"
+                    >
+                      <MorphIcon
+                        icon={isGeeBusy ? Loader2 : Play}
+                        size={12}
+                        strokeWidth={2.4}
+                        className={isGeeBusy ? 'animate-spin' : ''}
+                        reducedMotion="user"
+                      />
+                      <span>{isGeeBusy ? 'Calcul...' : 'Exécuter'}</span>
+                    </button>
+                  )}
+                </div>
 
-              <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06] text-[10.5px]">
-                <span className="text-slate-500 truncate max-w-[150px]">{ds.provider || 'GEE Community'}</span>
-                <div className="flex items-center gap-2.5">
-                  {ds.docs && (
+                <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06] text-[10.5px]">
+                  <span className="text-slate-500 truncate max-w-[140px]">{ds.provider || 'GEE Community'}</span>
+                  <div className="flex items-center gap-2.5">
+                    {ds.docs && (
+                      <a
+                        href={ds.docs}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 font-medium"
+                      >
+                        <span>Docs</span>
+                        <MorphIcon icon={ExternalLink} size={11} reducedMotion="user" />
+                      </a>
+                    )}
                     <a
-                      href={ds.docs}
+                      href={`https://code.earthengine.google.com/?asset=${encodeURIComponent(ds.id)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 font-medium"
+                      className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 font-medium"
                     >
-                      <span>Docs</span>
-                      <MorphIcon icon={ExternalLink} size={11} reducedMotion="user" />
+                      <MorphIcon icon={Sparkles} size={11} reducedMotion="user" />
+                      <span>GEE</span>
                     </a>
-                  )}
-                  <a
-                    href={`https://code.earthengine.google.com/?asset=${encodeURIComponent(ds.id)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 font-medium"
-                  >
-                    <MorphIcon icon={Sparkles} size={11} reducedMotion="user" />
-                    <span>GEE</span>
-                  </a>
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
 

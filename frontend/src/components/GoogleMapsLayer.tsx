@@ -21,6 +21,7 @@ interface Props {
   savedAnalyses: SavedAnalysisDoc[];
   onSelectLocation: (lat: number, lon: number, name?: string) => void;
   onMapCenterChange?: (lat: number, lon: number) => void;
+  topOffsetClass?: string;
 }
 
 const MapCameraController: React.FC<{
@@ -222,12 +223,12 @@ export const GoogleMapsLayer: React.FC<
     zoomCommand: { delta: number; seq: number };
     recenterSeq: number;
   }
-> = React.memo(({ selectedCoords, analysis, savedAnalyses, onSelectLocation, onMapCenterChange, zoomCommand, recenterSeq }) => {
+> = React.memo(({ selectedCoords, analysis, savedAnalyses, onSelectLocation, onMapCenterChange, topOffsetClass = 'top-[68px] left-3', zoomCommand, recenterSeq }) => {
   const [mapTypeId, setMapTypeId] = useState<'hybrid' | 'roadmap' | 'terrain'>('hybrid');
 
   if (!GOOGLE_MAPS_API_KEY) {
     return (
-      <div className="fixed inset-0 z-0 w-full h-full flex items-center justify-center bg-[#050811] text-slate-300 text-xs px-6 text-center">
+      <div className="absolute inset-0 z-0 w-full h-full flex items-center justify-center bg-[#050811] text-slate-300 text-xs px-6 text-center">
         <div className="spatial-panel rounded-2xl p-5 max-w-sm space-y-2">
           <p className="font-semibold text-white">Clé Google Maps Platform non détectée</p>
           <p className="text-slate-400">
@@ -240,7 +241,7 @@ export const GoogleMapsLayer: React.FC<
 
   return (
     <div
-      className="fixed inset-0 z-0 w-full h-full"
+      className="absolute inset-0 z-0 w-full h-full"
       aria-label="Carte interactive Google Maps Platform — cliquez pour analyser un point"
     >
       <APIProvider
@@ -265,7 +266,7 @@ export const GoogleMapsLayer: React.FC<
       <div
         role="group"
         aria-label="Type de vue Google Maps"
-        className="fixed top-[108px] md:top-[68px] left-2.5 sm:left-3 z-20 spatial-panel rounded-xl p-1 flex items-center gap-1"
+        className={`absolute ${topOffsetClass} z-20 spatial-panel rounded-xl p-1 flex items-center gap-1`}
       >
         {(
           [
@@ -278,7 +279,7 @@ export const GoogleMapsLayer: React.FC<
             key={opt.id}
             type="button"
             onClick={() => setMapTypeId(opt.id)}
-            className={`h-7 px-2.5 rounded-lg text-[11px] font-medium transition-all ${
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-medium phi-transition ${
               mapTypeId === opt.id
                 ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'

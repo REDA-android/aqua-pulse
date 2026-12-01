@@ -127,14 +127,14 @@ export async function generateGemmaBrief(params: {
         telemetryBlock;
 
       const response = await ai.models.generateContent({
-        model: 'gemma-3-27b-it',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
       });
 
       const text = (response.text ?? '').trim();
       if (text) {
         return {
-          engine: 'Google DeepMind Gemma 3 (gemma-3-27b-it Cloud API)',
+          engine: 'Gemini 4 Hydrogen (Briefing Hydrologique Cloud)',
           mode: 'cloud_gemma',
           brief: text,
         };

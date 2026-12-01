@@ -143,3 +143,199 @@ async function fetchNasaPowerAgroUncached(lat: number, lon: number, days = 30): 
     series,
   };
 }
+
+export type SoilMoistureParam = 'GWETTOP' | 'GWETROOT';
+
+export interface SoilMoistureHeatmapData {
+  param: SoilMoistureParam;
+  param_label: string;
+  date: string;
+  bbox: [number, number, number, number];
+  lats: number[];
+  lons: number[];
+  values: (number | null)[][];
+  point_count: number;
+  stats: {
+    min: number | null;
+    max: number | null;
+    mean: number | null;
+  };
+  source: string;
+}
+
+const NASA_POWER_REGIONAL_URL = 'https://power.larc.nasa.gov/api/temporal/daily/regional';
+const heatmapCache = new TtlCache<SoilMoistureHeatmapData>(30 * 60 * 1000, 80);
+
+export function parseNasaRegionalHeatmap(
+  payload: unknown,
+  param: SoilMoistureParam
+): SoilMoistureHeatmapData {
+  const features = Array.isArray((payload as { features?: unknown[] })?.features)
+    ? ((payload as { features: Array<Record<string, unknown>> }).features)
+    : [];
+
+  const latSet = new Set<number>();
+  const lonSet = new Set<number>();
+  const cellMap = new Map<string, number>();
+  const dateCounts = new Map<string, number>();
+
+  for (const feat of features) {
+    const geom = feat.geometry as { coordinates?: unknown[] } | undefined;
+    const coords = Array.isArray(geom?.coordinates) ? geom!.coordinates : null;
+    if (!coords || coords.length < 2) continue;
+
+    const lon = Number(coords[0]);
+    const lat = Number(coords[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+    const props = feat.properties as { parameter?: Record<string, Record<string, unknown>> } | undefined;
+    const paramSeries = props?.parameter?.[param];
+    if (!paramSeries || typeof paramSeries !== 'object') continue;
+
+    const datesDesc = Object.keys(paramSeries).sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+    let pickedVal: number | null = null;
+    let pickedDate: string | null = null;
+    for (const d of datesDesc) {
+      const cleaned = clean(paramSeries[d]);
+      if (cleaned !== null && cleaned >= 0) {
+        pickedVal = Math.max(0, Math.min(1, cleaned));
+        pickedDate = d;
+        break;
+      }
+    }
+
+    const rLat = roundTo(lat, 4);
+    const rLon = roundTo(lon, 4);
+    latSet.add(rLat);
+    lonSet.add(rLon);
+
+    if (pickedVal !== null && pickedDate) {
+      cellMap.set(`${rLat},${rLon}`, pickedVal);
+      dateCounts.set(pickedDate, (dateCounts.get(pickedDate) ?? 0) + 1);
+    }
+  }
+
+  const lats = Array.from(latSet).sort((a, b) => a - b);
+  const lons = Array.from(lonSet).sort((a, b) => a - b);
+
+  const values: (number | null)[][] = [];
+  const validVals: number[] = [];
+
+  for (const la of lats) {
+    const row: (number | null)[] = [];
+    for (const lo of lons) {
+      const v = cellMap.get(`${la},${lo}`) ?? null;
+      row.push(v);
+      if (v !== null) validVals.push(v);
+    }
+    values.push(row);
+  }
+
+  let bestDate = '';
+  let bestCount = -1;
+  for (const [d, count] of dateCounts.entries()) {
+    if (count > bestCount || (count === bestCount && d > bestDate)) {
+      bestDate = d;
+      bestCount = count;
+    }
+  }
+
+  const formattedDate =
+    bestDate.length === 8
+      ? `${bestDate.slice(0, 4)}-${bestDate.slice(4, 6)}-${bestDate.slice(6, 8)}`
+      : formatYmdIso(new Date(Date.now() - 5 * 86400 * 1000));
+
+  const minVal = validVals.length ? roundTo(Math.min(...validVals), 3) : null;
+  const maxVal = validVals.length ? roundTo(Math.max(...validVals), 3) : null;
+  const meanVal = validVals.length
+    ? roundTo(validVals.reduce((acc, n) => acc + n, 0) / validVals.length, 3)
+    : null;
+
+  const west = lons.length ? lons[0] : -180;
+  const east = lons.length ? lons[lons.length - 1] : 180;
+  const south = lats.length ? lats[0] : -90;
+  const north = lats.length ? lats[lats.length - 1] : 90;
+
+  return {
+    param,
+    param_label:
+      param === 'GWETROOT'
+        ? 'Humidité Zone Racinaire (0–100 cm)'
+        : 'Humidité de Surface (0–5 cm)',
+    date: formattedDate,
+    bbox: [west, south, east, north],
+    lats,
+    lons,
+    values,
+    point_count: validVals.length,
+    stats: {
+      min: minVal,
+      max: maxVal,
+      mean: meanVal,
+    },
+    source: 'NASA POWER Regional Daily (MERRA-2 / GEOS)',
+  };
+}
+
+export async function fetchNasaSoilHeatmap(
+  lat: number,
+  lon: number,
+  param: SoilMoistureParam = 'GWETTOP'
+): Promise<SoilMoistureHeatmapData> {
+  const qLat = Math.round(lat * 2) / 2;
+  const qLon = Math.round(lon * 2) / 2;
+  const cacheKey = `${param}:${qLat.toFixed(1)},${qLon.toFixed(1)}`;
+  return heatmapCache.getOrCompute(cacheKey, () => fetchNasaSoilHeatmapUncached(lat, lon, param));
+}
+
+async function fetchNasaSoilHeatmapUncached(
+  lat: number,
+  lon: number,
+  param: SoilMoistureParam
+): Promise<SoilMoistureHeatmapData> {
+  const halfLat = 4.0;
+  const halfLon = 4.5;
+  let latMin = Math.max(-85, roundTo(lat - halfLat, 2));
+  let latMax = Math.min(85, roundTo(lat + halfLat, 2));
+  if (latMax - latMin < 2.5) {
+    latMin = Math.max(-85, roundTo(latMax - 3.0, 2));
+    latMax = Math.min(85, roundTo(latMin + 3.0, 2));
+  }
+
+  let lonMin = Math.max(-179.5, roundTo(lon - halfLon, 2));
+  let lonMax = Math.min(179.5, roundTo(lon + halfLon, 2));
+  if (lonMax - lonMin < 2.5) {
+    lonMin = Math.max(-179.5, roundTo(lonMax - 3.0, 2));
+    lonMax = Math.min(179.5, roundTo(lonMin + 3.0, 2));
+  }
+
+  const endDt = new Date(Date.now() - 4 * 86400 * 1000);
+  const startDt = new Date(endDt.getTime() - 6 * 86400 * 1000);
+
+  const params = new URLSearchParams({
+    parameters: param,
+    community: 'AG',
+    'latitude-min': String(latMin),
+    'latitude-max': String(latMax),
+    'longitude-min': String(lonMin),
+    'longitude-max': String(lonMax),
+    start: formatYmdCompact(startDt),
+    end: formatYmdCompact(endDt),
+    format: 'JSON',
+  });
+
+  const resp = await fetch(`${NASA_POWER_REGIONAL_URL}?${params.toString()}`, {
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!resp.ok) {
+    throw new Error(`NASA POWER Regional HTTP ${resp.status}`);
+  }
+
+  const payload = await resp.json();
+  const parsed = parseNasaRegionalHeatmap(payload, param);
+  if (parsed.point_count === 0) {
+    throw new Error('Aucune donnée NASA POWER valide disponible pour cette région.');
+  }
+  return parsed;
+}
+

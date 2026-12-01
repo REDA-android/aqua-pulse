@@ -32,6 +32,9 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
+const createdChatSessions = new Set<string>();
+const knownSavedAnalysisIds = new Set<string>();
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -166,6 +169,10 @@ export function subscribeSavedAnalyses(
           updatedAtMs: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : Date.now(),
         };
       });
+      knownSavedAnalysisIds.clear();
+      for (const item of items) {
+        knownSavedAnalysisIds.add(item.id);
+      }
       onData(items);
     },
     (error) => {
@@ -192,13 +199,13 @@ export async function saveAnalysisBookmark(
   const ref = doc(db, 'savedAnalyses', docId);
 
   try {
-    const existingSnap = await getDoc(ref);
-    if (!existingSnap.exists()) {
+    if (!knownSavedAnalysisIds.has(docId)) {
       await setDoc(ref, {
         ...sanitized,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      knownSavedAnalysisIds.add(docId);
     } else {
       const updatePayload: Record<string, unknown> = {
         placeName: sanitized.placeName,
@@ -224,6 +231,7 @@ export async function deleteSavedAnalysis(analysisId: string): Promise<void> {
   const path = `savedAnalyses/${safeId}`;
   try {
     await deleteDoc(doc(db, 'savedAnalyses', safeId));
+    knownSavedAnalysisIds.delete(safeId);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -245,13 +253,12 @@ export async function persistChatTurn(params: {
   const sessionRef = doc(db, 'chatSessions', safeSessionId);
 
   try {
-    const snap = await getDoc(sessionRef);
     const safeTitle = truncateNonEmpty(params.title, BLUEPRINT_LIMITS.CHAT_TITLE_MAX, 'Session AQUA-PULSE');
     const safePlace = params.placeName
       ? params.placeName.trim().slice(0, BLUEPRINT_LIMITS.PLACE_NAME_MAX)
       : undefined;
 
-    if (!snap.exists()) {
+    if (!createdChatSessions.has(safeSessionId)) {
       const sessionPayload: Record<string, unknown> = {
         ownerId: safeUid,
         title: safeTitle,
@@ -261,6 +268,7 @@ export async function persistChatTurn(params: {
       };
       if (safePlace) sessionPayload.placeName = safePlace;
       await setDoc(sessionRef, sessionPayload);
+      createdChatSessions.add(safeSessionId);
     } else {
       const updatePayload: Record<string, unknown> = {
         title: safeTitle,

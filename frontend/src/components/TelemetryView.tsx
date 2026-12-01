@@ -16,17 +16,47 @@ import {
   Bookmark,
   Trash2,
 } from 'lucide';
-import { AnalysisResponse, HydricRisk, NasaPowerData, SavedAnalysisDoc, WeatherNextData } from '../types';
-import { exportHydricAnalysisPdf } from '../services/pdfExport';
+import {
+  AnalysisResponse,
+  HydricRisk,
+  LiveSpectralTile,
+  NasaPowerData,
+  SavedAnalysisDoc,
+  WeatherNextData,
+} from '../types';
+import type { SpectralScope } from '../utils/spectralAdvisor';
+import { EarthScienceCards } from './EarthScienceCards';
+import { WeatherAlertsCard } from './WeatherAlertsCard';
+
+const SpectralHistoryChart = React.lazy(() =>
+  import('./SpectralHistoryChart').then((m) => ({ default: m.SpectralHistoryChart }))
+);
 
 const GAUGE_CIRCUMFERENCE = 2 * Math.PI * 40;
 
 const RiskHeroCard = React.memo<{
   data: AnalysisResponse;
+  activeSpectralIndex?: string;
+  spectralTile?: LiveSpectralTile | null;
+  compareMode?: boolean;
+  compareRightIndex?: string;
+  compareRightTile?: LiveSpectralTile | null;
+  spectralScope?: SpectralScope;
   isSignedIn: boolean;
   onSaveAnalysis?: () => Promise<void>;
   onRequireSignIn?: () => Promise<void>;
-}>(({ data, isSignedIn, onSaveAnalysis, onRequireSignIn }) => {
+}>(({
+  data,
+  activeSpectralIndex,
+  spectralTile,
+  compareMode,
+  compareRightIndex,
+  compareRightTile,
+  spectralScope,
+  isSignedIn,
+  onSaveAnalysis,
+  onRequireSignIn,
+}) => {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportedJustNow, setExportedJustNow] = useState(false);
   const [savingZone, setSavingZone] = useState(false);
@@ -50,16 +80,32 @@ const RiskHeroCard = React.memo<{
     };
   }, [risk.level, risk.score]);
 
-  const handleExportPdf = useCallback(() => {
+  const handleExportPdf = useCallback(async () => {
     setExportingPdf(true);
     try {
-      exportHydricAnalysisPdf(data);
+      const { exportHydricAnalysisPdf } = await import('../services/pdfExport');
+      exportHydricAnalysisPdf(data, {
+        activeSpectralIndex,
+        spectralTile,
+        compareMode,
+        compareRightIndex,
+        compareRightTile,
+        spectralScope,
+      });
       setExportedJustNow(true);
       setTimeout(() => setExportedJustNow(false), 2200);
     } finally {
       setExportingPdf(false);
     }
-  }, [data]);
+  }, [
+    data,
+    activeSpectralIndex,
+    spectralTile,
+    compareMode,
+    compareRightIndex,
+    compareRightTile,
+    spectralScope,
+  ]);
 
   return (
     <div className="spatial-card rounded-2xl p-4 space-y-3">
@@ -108,8 +154,8 @@ const RiskHeroCard = React.memo<{
           type="button"
           onClick={handleExportPdf}
           disabled={exportingPdf}
-          aria-label="Exporter le résumé synthétique de l'analyse hydrique au format PDF"
-          className={`flex-1 h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all disabled:opacity-50 ${
+          aria-label="Exporter Rapport PDF complet avec analyses, indices spectraux actifs et graphiques de tendance"
+          className={`flex-1 h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all disabled:opacity-50 whitespace-nowrap ${
             exportedJustNow
               ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
               : 'bg-sky-400/15 hover:bg-sky-400/25 text-sky-200 border-sky-400/35 hover:border-sky-400/60'
@@ -121,7 +167,7 @@ const RiskHeroCard = React.memo<{
             strokeWidth={2.2}
             reducedMotion="user"
           />
-          <span>{exportedJustNow ? 'PDF téléchargé' : 'Exporter PDF'}</span>
+          <span>{exportedJustNow ? 'Rapport PDF prêt' : 'Exporter Rapport PDF'}</span>
         </button>
 
         <button
@@ -671,6 +717,14 @@ const SavedZonesCard = React.memo<{
 
 interface Props {
   data: AnalysisResponse | null;
+  activeSpectralIndex?: string;
+  spectralTile?: LiveSpectralTile | null;
+  compareMode?: boolean;
+  compareRightIndex?: string;
+  compareRightTile?: LiveSpectralTile | null;
+  spectralScope?: SpectralScope;
+  onSelectSpectralIndex?: (indexName: string) => void;
+  earthScienceLoading?: boolean;
   isSignedIn: boolean;
   savedAnalyses: SavedAnalysisDoc[];
   onSaveAnalysis?: () => Promise<void>;
@@ -682,6 +736,14 @@ interface Props {
 export const TelemetryView: React.FC<Props> = React.memo(
   ({
     data,
+    activeSpectralIndex,
+    spectralTile,
+    compareMode,
+    compareRightIndex,
+    compareRightTile,
+    spectralScope,
+    onSelectSpectralIndex,
+    earthScienceLoading = false,
     isSignedIn,
     savedAnalyses,
     onSaveAnalysis,
@@ -701,7 +763,7 @@ export const TelemetryView: React.FC<Props> = React.memo(
                 En attente d'une zone sur Terre
               </h2>
               <p className="text-xs text-slate-400 leading-relaxed max-w-[260px] mx-auto">
-                Cliquez sur la carte satellite ou utilisez la barre de recherche pour charger les données NASA POWER & WeatherNext.
+                Cliquez sur la carte satellite ou utilisez la barre de recherche pour charger NASA POWER, Open-Meteo, Copernicus, SoilGrids, USGS &amp; GBIF.
               </p>
             </div>
           </div>
@@ -718,14 +780,40 @@ export const TelemetryView: React.FC<Props> = React.memo(
       <section aria-labelledby="telemetry-heading" className="space-y-3.5">
         <RiskHeroCard
           data={data}
+          activeSpectralIndex={activeSpectralIndex}
+          spectralTile={spectralTile}
+          compareMode={compareMode}
+          compareRightIndex={compareRightIndex}
+          compareRightTile={compareRightTile}
+          spectralScope={spectralScope}
           isSignedIn={isSignedIn}
           onSaveAnalysis={onSaveAnalysis}
           onRequireSignIn={onRequireSignIn}
         />
+        <WeatherAlertsCard weathernext={data.weathernext} />
         <HydricKpiGrid nasaPower={data.nasa_power} weathernext={data.weathernext} />
+        <React.Suspense
+          fallback={
+            <div className="spatial-card rounded-2xl p-4 h-[250px] flex items-center justify-center text-xs text-slate-400">
+              Chargement du graphique spectral...
+            </div>
+          }
+        >
+          <SpectralHistoryChart
+            nasaPower={data.nasa_power}
+            activeSpectralIndex={activeSpectralIndex || data.location.spectral_index || 'NDWI'}
+            threshold={data.location.threshold}
+            onSelectSpectralIndex={onSelectSpectralIndex}
+          />
+        </React.Suspense>
         <SmapHistoryChart nasaPower={data.nasa_power} />
         <RiskBreakdownCard factors={data.risk.factors} />
         <WeatherNextForecastCard series={data.weathernext.series} />
+        <EarthScienceCards
+          profile={data.earth_science}
+          elevationM={data.weathernext.elevation_m}
+          loading={earthScienceLoading}
+        />
         <SavedZonesCard
           items={savedAnalyses}
           onSelect={onSelectSavedZone}

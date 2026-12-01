@@ -21,11 +21,23 @@ export default defineConfig({
       'firebase/app',
       'firebase/auth',
       'firebase/firestore',
+      'recharts',
     ],
   },
   build: {
     outDir: path.resolve(__dirname, 'frontend/dist'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          leaflet: ['leaflet'],
+          recharts: ['recharts'],
+          jspdf: ['jspdf'],
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          gmaps: ['@vis.gl/react-google-maps'],
+        },
+      },
+    },
   },
   server: {
     host: '0.0.0.0',

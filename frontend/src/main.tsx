@@ -5,6 +5,19 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirebaseAuthProvider } from './contexts/FirebaseAuthContext';
 import './index.css';
 
+// Hardware-aware adaptive performance tier for slow CPU / GPU / low-RAM devices
+if (typeof document !== 'undefined' && typeof navigator !== 'undefined') {
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const lowCores = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4;
+  const lowRam = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4;
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (lowCores || lowRam || reducedMotion) {
+    document.documentElement.dataset.perfTier = 'lite';
+  }
+}
+
 // Tier 1 Google Maps Platform quota defense (auto-provisioned key)
 (window as any).gm_authFailure = () => {
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));

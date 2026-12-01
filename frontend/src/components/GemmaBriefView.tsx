@@ -2,6 +2,7 @@ import React from 'react';
 import { MorphIcon } from 'morphicons/react';
 import { Sparkles, RefreshCw, Loader2 } from 'lucide';
 import { AnalysisResponse } from '../types';
+import { ChatMarkdown } from './ChatMarkdown';
 
 interface Props {
   data: AnalysisResponse | null;
@@ -55,8 +56,8 @@ export const GemmaBriefView: React.FC<Props> = React.memo(({
               </button>
             </div>
           </div>
-          <div className="text-xs text-slate-200 whitespace-pre-line leading-relaxed">
-            {data.gemma_advisor.brief}
+          <div className="text-xs text-slate-200 leading-relaxed">
+            <ChatMarkdown content={data.gemma_advisor.brief} />
           </div>
         </article>
       )}

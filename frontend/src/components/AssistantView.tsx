@@ -4,7 +4,6 @@ import {
   Send,
   Globe,
   MapPin,
-  Zap,
   Sparkles,
   Mic,
   MicOff,
@@ -15,12 +14,14 @@ import {
   Loader2,
   Volume2,
   MessageSquare,
+  X,
 } from 'lucide';
 import { AnalysisResponse, AssistantMode, ChatMessageItem } from '../types';
 import { sendAssistantChat } from '../services/api';
 import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
 import { persistChatTurn } from '../services/firebase';
 import { GemmaBriefView } from './GemmaBriefView';
+import { ChatMarkdown } from './ChatMarkdown';
 
 interface Props {
   analysis: AnalysisResponse | null;
@@ -73,49 +74,34 @@ function base64Pcm24kToFloat32(base64: string): Float32Array<ArrayBuffer> {
   return floats;
 }
 
-const MODE_OPTIONS: Array<{
-  id: AssistantMode;
-  label: string;
-  badge: string;
-  icon: any;
-  hint: string;
-}> = [
-  {
-    id: 'standard',
-    label: 'Gemini 4',
-    badge: 'Standard',
-    icon: Sparkles,
-    hint: 'Analyse hydrologique multi-tours complète',
-  },
-  {
-    id: 'fast',
-    label: 'Rapide',
-    badge: 'Lite',
-    icon: Zap,
-    hint: 'Réponse ultra-rapide à faible latence',
-  },
-  {
-    id: 'search',
-    label: 'Search',
-    badge: 'Web',
-    icon: Globe,
-    hint: 'Ancrage temps réel avec Google Search',
-  },
-  {
-    id: 'maps',
-    label: 'Maps',
-    badge: 'Lieux',
-    icon: MapPin,
-    hint: 'Ancrage géographique Google Maps autour de la zone',
-  },
-];
+/**
+ * Crisp circular Voice Live waveform + 4-point sparkle icon matching the user's reference.
+ */
+const VoiceLiveIcon: React.FC<{ size?: number; className?: string }> = ({
+  size = 20,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <rect x="5" y="10.2" width="2.4" height="7.2" rx="1.2" />
+    <rect x="9.6" y="7.8" width="2.4" height="10.8" rx="1.2" />
+    <rect x="14.2" y="11.6" width="2.4" height="5.2" rx="1.2" />
+    <path d="M18.2 3.2L19.15 5.65L21.6 6.6L19.15 7.55L18.2 10L17.25 7.55L14.8 6.6L17.25 5.65L18.2 3.2Z" />
+  </svg>
+);
 
 export const AssistantView: React.FC<Props> = React.memo(
   ({ analysis, selectedCoords, mapCenter, activeSpectralIndex, onReanalyzeBrief, briefLoading }) => {
     const { user } = useFirebaseAuth();
 
-    const [subMode, setSubMode] = useState<'chat' | 'brief' | 'voice'>('chat');
-    const [chatMode, setChatMode] = useState<AssistantMode>('standard');
+    const [subMode, setSubMode] = useState<'chat' | 'brief'>('chat');
+    const [voiceOpen, setVoiceOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessageItem[]>([]);
     const [input, setInput] = useState('');
     const [sending, setSending] = useState(false);
@@ -138,6 +124,7 @@ export const AssistantView: React.FC<Props> = React.memo(
     const nextStartTimeRef = useRef<number>(0);
     const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
     const micMutedRef = useRef(false);
+    const voiceHasErrorRef = useRef(false);
 
     micMutedRef.current = micMuted;
 
@@ -151,6 +138,7 @@ export const AssistantView: React.FC<Props> = React.memo(
 
     const locationContext = useMemo(() => {
       const target = selectedCoords ?? mapCenter;
+      const es = analysis?.earth_science;
       return {
         placeName: analysis?.location.name || selectedCoords?.name,
         latitude: target.lat,
@@ -165,6 +153,18 @@ export const AssistantView: React.FC<Props> = React.memo(
         precip30dMm: analysis?.nasa_power.summary.total_precip_30d_mm ?? null,
         waterBalance7dMm: analysis?.weathernext.summary.net_water_balance_7d_mm ?? null,
         spectralIndex: activeSpectralIndex,
+        soilPh: es?.soilgrids.status === 'live' ? es.soilgrids.ph_h2o : null,
+        soilTexture: es?.soilgrids.status === 'live' ? es.soilgrids.texture_class ?? undefined : undefined,
+        soilClayPct: es?.soilgrids.status === 'live' ? es.soilgrids.clay_pct : null,
+        soilSandPct: es?.soilgrids.status === 'live' ? es.soilgrids.sand_pct : null,
+        seismicCount: es?.usgs_seismic.status === 'live' ? es.usgs_seismic.event_count : null,
+        maxQuakeMag: es?.usgs_seismic.status === 'live' ? es.usgs_seismic.max_magnitude : null,
+        biodiversityOccurrences:
+          es?.gbif_biodiversity.status === 'live' ? es.gbif_biodiversity.total_occurrences : null,
+        topSpecies:
+          es?.gbif_biodiversity.status === 'live'
+            ? es.gbif_biodiversity.top_species.slice(0, 4).map((s) => s.scientific_name)
+            : undefined,
       };
     }, [analysis, selectedCoords, mapCenter, activeSpectralIndex]);
 
@@ -173,8 +173,7 @@ export const AssistantView: React.FC<Props> = React.memo(
         const text = (promptOverride ?? input).trim();
         if (!text || sending) return;
 
-        const targetMode = modeOverride ?? chatMode;
-        if (modeOverride) setChatMode(modeOverride);
+        const targetMode: AssistantMode = modeOverride ?? 'standard';
 
         const userMsg: ChatMessageItem = {
           id: `u_${Date.now()}`,
@@ -230,7 +229,7 @@ export const AssistantView: React.FC<Props> = React.memo(
           setSending(false);
         }
       },
-      [input, sending, chatMode, messages, locationContext, user]
+      [input, sending, messages, locationContext, user]
     );
 
     const handleClearChat = useCallback(() => {
@@ -240,7 +239,7 @@ export const AssistantView: React.FC<Props> = React.memo(
     }, []);
 
     // Stop and clean up Gemini Live voice resources
-    const stopVoiceSession = useCallback(() => {
+    const stopVoiceSession = useCallback((preserveError = false) => {
       for (const src of activeSourcesRef.current) {
         try {
           src.stop();
@@ -268,18 +267,19 @@ export const AssistantView: React.FC<Props> = React.memo(
         micStreamRef.current = null;
       }
       if (wsRef.current) {
+        const currentWs = wsRef.current;
+        wsRef.current = null;
         try {
-          if (wsRef.current.readyState === WebSocket.OPEN) {
-            wsRef.current.send(JSON.stringify({ type: 'stop' }));
+          if (currentWs.readyState === WebSocket.OPEN) {
+            currentWs.send(JSON.stringify({ type: 'stop' }));
           }
-          wsRef.current.close();
+          currentWs.close();
         } catch {
           // ignore
         }
-        wsRef.current = null;
       }
       setModelSpeaking(false);
-      setVoiceStatus('idle');
+      setVoiceStatus(preserveError || voiceHasErrorRef.current ? 'error' : 'idle');
     }, []);
 
     useEffect(() => {
@@ -325,16 +325,28 @@ export const AssistantView: React.FC<Props> = React.memo(
 
     const startVoiceSession = useCallback(async () => {
       if (voiceStatus === 'connecting' || voiceStatus === 'live') return;
+      voiceHasErrorRef.current = false;
       setVoiceError(null);
       setVoiceStatus('connecting');
 
       if (!navigator.mediaDevices?.getUserMedia) {
+        voiceHasErrorRef.current = true;
         setVoiceError("L'accès au microphone n'est pas supporté sur ce navigateur.");
         setVoiceStatus('error');
         return;
       }
 
       try {
+        // Create and resume AudioContexts during the user click gesture to satisfy browser autoplay policy
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        const captureCtx = new AudioCtx({ sampleRate: 16000 });
+        const playbackCtx = new AudioCtx({ sampleRate: 24000 });
+        if (captureCtx.state === 'suspended') void captureCtx.resume();
+        if (playbackCtx.state === 'suspended') void playbackCtx.resume();
+        captureCtxRef.current = captureCtx;
+        playbackCtxRef.current = playbackCtx;
+        nextStartTimeRef.current = playbackCtx.currentTime;
+
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             channelCount: 1,
@@ -373,22 +385,22 @@ export const AssistantView: React.FC<Props> = React.memo(
 
           if (payload.type === 'ready') {
             setVoiceStatus('live');
-            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-            const captureCtx = new AudioCtx();
-            captureCtxRef.current = captureCtx;
-            const source = captureCtx.createMediaStreamSource(stream);
-            const processor = captureCtx.createScriptProcessor(4096, 1, 1);
+            const activeCapture = captureCtxRef.current ?? new AudioCtx({ sampleRate: 16000 });
+            captureCtxRef.current = activeCapture;
+            if (activeCapture.state === 'suspended') void activeCapture.resume();
+            const source = activeCapture.createMediaStreamSource(stream);
+            const processor = activeCapture.createScriptProcessor(4096, 1, 1);
             processorRef.current = processor;
 
             processor.onaudioprocess = (ev) => {
               if (micMutedRef.current || ws.readyState !== WebSocket.OPEN) return;
               const channelData = ev.inputBuffer.getChannelData(0);
-              const base64Pcm = float32ToPcm16Base64(channelData, captureCtx.sampleRate);
+              const base64Pcm = float32ToPcm16Base64(channelData, activeCapture.sampleRate);
               ws.send(JSON.stringify({ type: 'audio', data: base64Pcm }));
             };
 
             source.connect(processor);
-            processor.connect(captureCtx.destination);
+            processor.connect(activeCapture.destination);
           } else if (payload.type === 'audio' && payload.data) {
             scheduleAudioPlayback(payload.data);
           } else if (payload.type === 'interrupted') {
@@ -423,29 +435,29 @@ export const AssistantView: React.FC<Props> = React.memo(
               ];
             });
           } else if (payload.type === 'error') {
+            voiceHasErrorRef.current = true;
             setVoiceError(payload.message || 'Erreur vocale Gemini Live.');
-            stopVoiceSession();
-            setVoiceStatus('error');
+            stopVoiceSession(true);
           } else if (payload.type === 'closed') {
-            stopVoiceSession();
+            stopVoiceSession(voiceHasErrorRef.current);
           }
         };
 
         ws.onerror = () => {
+          voiceHasErrorRef.current = true;
           setVoiceError('Connexion WebSocket /live interrompue.');
-          stopVoiceSession();
-          setVoiceStatus('error');
+          stopVoiceSession(true);
         };
 
         ws.onclose = () => {
           if (wsRef.current === ws) {
-            stopVoiceSession();
+            stopVoiceSession(voiceHasErrorRef.current);
           }
         };
       } catch (err: any) {
+        voiceHasErrorRef.current = true;
         setVoiceError(err?.message || "Impossible d'accéder au microphone.");
-        stopVoiceSession();
-        setVoiceStatus('error');
+        stopVoiceSession(true);
       }
     }, [voiceStatus, locationContext, scheduleAudioPlayback, stopVoiceSession]);
 
@@ -453,32 +465,29 @@ export const AssistantView: React.FC<Props> = React.memo(
       const place = locationContext.placeName || 'cette zone';
       return [
         {
-          label: 'Actualité sécheresse (Search)',
-          mode: 'search' as AssistantMode,
+          label: 'Actualité sécheresse',
           prompt: `Quelles sont les dernières actualités hydrologiques et niveaux de sécheresse autour de ${place} ?`,
         },
         {
-          label: 'Barrages & cours d’eau (Maps)',
-          mode: 'maps' as AssistantMode,
+          label: 'Barrages & cours d’eau',
           prompt: `Quels sont les principaux barrages, lacs, rivières ou stations hydrauliques à proximité de ${place} ?`,
         },
         {
           label: 'Plan irrigation 7 jours',
-          mode: 'standard' as AssistantMode,
           prompt: `Propose un plan concret de gestion et d'irrigation sur 7 jours adapté au bilan hydrique actuel de ${place}.`,
         },
       ];
     }, [locationContext.placeName]);
 
     return (
-      <section aria-label="Assistant IA Gemini et Voix Live" className="flex flex-col h-full min-h-0 gap-2.5 sm:gap-3">
-        {/* Top Sub-Mode Switcher: Multi-Turn Chat, Brief Gemma 3, Gemini Live Voice */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.07] shrink-0">
+      <section aria-label="Assistant IA Gemini et Voix Live" className="flex flex-col h-full min-h-0 gap-phi-2 sm:gap-phi-3">
+        {/* Top Sub-Mode Switcher: Merged Chat + Voice Live | Brief Gemma 3 */}
+        <div className="grid grid-cols-2 gap-phi-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.07] shrink-0">
           <button
             type="button"
             onClick={() => setSubMode('chat')}
             aria-pressed={subMode === 'chat'}
-            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all px-1 ${
+            className={`h-phi-control rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition px-1 ${
               subMode === 'chat'
                 ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
                 : 'text-slate-400 hover:text-slate-200'
@@ -491,27 +500,16 @@ export const AssistantView: React.FC<Props> = React.memo(
             type="button"
             onClick={() => setSubMode('brief')}
             aria-pressed={subMode === 'brief'}
-            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all px-1 ${
+            aria-label="Brief Gemma 3"
+            title="Brief Gemma 3"
+            className={`h-phi-control rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition px-1 ${
               subMode === 'brief'
                 ? 'bg-cyan-400/20 text-cyan-200 ring-1 ring-cyan-400/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <MorphIcon icon={Sparkles} size={13} reducedMotion="user" />
-            <span className="truncate">Brief Gemma</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMode('voice')}
-            aria-pressed={subMode === 'voice'}
-            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all px-1 ${
-              subMode === 'voice'
-                ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <MorphIcon icon={Mic} size={13} reducedMotion="user" />
-            <span className="truncate">Voix Live</span>
+            <span className="truncate">Brief</span>
           </button>
         </div>
 
@@ -521,71 +519,43 @@ export const AssistantView: React.FC<Props> = React.memo(
             onReanalyze={onReanalyzeBrief}
             isLoading={briefLoading}
           />
-        ) : subMode === 'chat' ? (
+        ) : (
           <>
-            {/* Grounding & Model Mode Selector */}
-            <div className="spatial-card rounded-2xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Moteur & Ancrage
+            {/* Unified Engine Inline Bar when conversation is active (replaces the 4 separate mode buttons) */}
+            {messages.length > 0 && (
+              <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-sky-300/90 truncate">
+                  <MorphIcon icon={Sparkles} size={11} reducedMotion="user" />
+                  <span className="truncate">
+                    Assistant unifié · Analyse, Search &amp; Maps
+                    {locationContext.placeName ? ` · ${locationContext.placeName}` : ''}
+                  </span>
                 </span>
-                {messages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearChat}
-                    aria-label="Effacer la conversation"
-                    className="text-[10.5px] text-slate-400 hover:text-rose-300 inline-flex items-center gap-1 transition-colors"
-                  >
-                    <MorphIcon icon={Trash2} size={11} reducedMotion="user" />
-                    <span>Nouveau fil</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleClearChat}
+                  aria-label="Effacer la conversation"
+                  className="text-[10.5px] text-slate-400 hover:text-rose-300 inline-flex items-center gap-1 transition-colors shrink-0"
+                >
+                  <MorphIcon icon={Trash2} size={11} reducedMotion="user" />
+                  <span>Nouveau fil</span>
+                </button>
               </div>
-              <div className="grid grid-cols-4 gap-1" role="group" aria-label="Mode de réponse IA">
-                {MODE_OPTIONS.map((opt) => {
-                  const active = chatMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setChatMode(opt.id)}
-                      title={opt.hint}
-                      aria-pressed={active}
-                      className={`h-11 rounded-xl px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold border transition-all ${
-                        active
-                          ? 'bg-sky-400/20 text-white border-sky-400/45 shadow-sm'
-                          : 'bg-white/[0.03] text-slate-400 border-white/[0.06] hover:text-slate-200 hover:bg-white/[0.06]'
-                      }`}
-                    >
-                      <MorphIcon
-                        icon={opt.icon}
-                        size={13}
-                        className={active ? 'text-sky-300' : ''}
-                        reducedMotion="user"
-                      />
-                      <span className="truncate">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-[10.5px] text-slate-400">
-                {MODE_OPTIONS.find((m) => m.id === chatMode)?.hint}
-                {locationContext.placeName ? ` · Zone : ${locationContext.placeName}` : ''}
-              </p>
-            </div>
+            )}
 
             {/* Scrollable Multi-Turn Conversation Thread */}
             <div
               ref={threadContainerRef}
-              className="spatial-card rounded-2xl p-3 flex-1 min-h-[160px] sm:min-h-[240px] max-h-[380px] overflow-y-auto scroller space-y-3"
+              className="spatial-card rounded-2xl p-3 flex-1 min-h-[200px] sm:min-h-[280px] max-h-[440px] overflow-y-auto scroller space-y-3"
               aria-live="polite"
             >
-              {messages.length === 0 ? (
+              {messages.length === 0 && !voiceOpen ? (
                 <div className="space-y-3 py-2">
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-white">Copilote Hydrologique Gemini</p>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Posez vos questions en continu avec ancrage temps réel Google Search ou Google Maps.
+                      Posez vos questions par écrit ou lancez la voix en direct avec l&apos;icône Voix Live
+                      {locationContext.placeName ? ` pour ${locationContext.placeName}` : ''}.
                     </p>
                   </div>
                   <div className="space-y-1.5">
@@ -593,7 +563,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                       <button
                         key={qp.label}
                         type="button"
-                        onClick={() => handleSendMessage(qp.prompt, qp.mode)}
+                        onClick={() => handleSendMessage(qp.prompt)}
                         className="w-full text-left px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-sky-400/15 border border-white/[0.08] hover:border-sky-400/35 text-[11px] text-slate-200 transition-colors"
                       >
                         <span className="font-semibold text-sky-300 block">{qp.label}</span>
@@ -611,13 +581,13 @@ export const AssistantView: React.FC<Props> = React.memo(
                     }`}
                   >
                     <div
-                      className={`max-w-[92%] rounded-2xl px-3 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                      className={`max-w-[92%] rounded-2xl px-3 py-2.5 text-xs leading-relaxed break-words ${
                         msg.role === 'user'
-                          ? 'bg-sky-400/20 border border-sky-400/35 text-sky-50'
+                          ? 'bg-sky-400/20 border border-sky-400/35 text-sky-50 whitespace-pre-wrap'
                           : 'bg-white/[0.05] border border-white/[0.08] text-slate-100'
                       }`}
                     >
-                      {msg.text}
+                      {msg.role === 'model' ? <ChatMarkdown content={msg.text} /> : msg.text}
                     </div>
 
                     {/* Grounding Source Links (Web Search / Google Maps) */}
@@ -670,6 +640,129 @@ export const AssistantView: React.FC<Props> = React.memo(
                 ))
               )}
 
+              {/* Inline Voice Live Panel when launched from the circular Voice Live icon */}
+              {voiceOpen && (
+                <div
+                  data-voice-live-panel="open"
+                  className="rounded-2xl bg-[#0a1222] border border-emerald-400/30 p-3 space-y-3 phi-enter-up"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                          voiceStatus === 'live'
+                            ? 'bg-emerald-400 text-slate-950 animate-pulse'
+                            : 'bg-white text-slate-950'
+                        }`}
+                      >
+                        {voiceStatus === 'live' ? (
+                          <MorphIcon
+                            icon={modelSpeaking ? Volume2 : Radio}
+                            size={16}
+                            reducedMotion="user"
+                          />
+                        ) : (
+                          <VoiceLiveIcon size={18} />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-bold text-white truncate">Voix Live Gemini</h3>
+                        <p className="text-[10.5px] text-slate-400 truncate">
+                          {voiceStatus === 'live'
+                            ? modelSpeaking
+                              ? 'Assistant en train de parler...'
+                              : micMuted
+                              ? 'Microphone en sourdine'
+                              : 'Écoute active · Parlez naturellement'
+                            : voiceStatus === 'connecting'
+                            ? 'Connexion au flux audio Gemini Live...'
+                            : 'Audio bidirectionnel temps réel'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopVoiceSession();
+                        setVoiceOpen(false);
+                      }}
+                      aria-label="Fermer la session vocale"
+                      className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 flex items-center justify-center shrink-0 transition-colors"
+                    >
+                      <MorphIcon icon={X} size={14} reducedMotion="user" />
+                    </button>
+                  </div>
+
+                  {voiceError && (
+                    <p
+                      role="alert"
+                      className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2"
+                    >
+                      {voiceError}
+                    </p>
+                  )}
+
+                  {voiceTranscripts.length > 0 && (
+                    <div className="rounded-xl bg-[#050811]/90 border border-white/[0.07] p-2.5 max-h-36 overflow-y-auto scroller space-y-2">
+                      {voiceTranscripts.map((item) => (
+                        <div
+                          key={item.id}
+                          className={`text-[11.5px] leading-relaxed ${
+                            item.speaker === 'user' ? 'text-sky-200' : 'text-emerald-200'
+                          }`}
+                        >
+                          <span className="font-semibold uppercase text-[9.5px] tracking-wider opacity-75 mr-1.5">
+                            {item.speaker === 'user' ? 'Vous' : 'AQUA-PULSE'}
+                          </span>
+                          <span>{item.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    {voiceStatus === 'idle' || voiceStatus === 'error' ? (
+                      <button
+                        type="button"
+                        onClick={() => void startVoiceSession()}
+                        className="flex-1 h-9 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <VoiceLiveIcon size={16} />
+                        <span>Relancer la voix en direct</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setMicMuted((m) => !m)}
+                          aria-label={micMuted ? 'Activer le microphone' : 'Couper le microphone'}
+                          className={`flex-1 h-9 rounded-xl font-semibold text-xs inline-flex items-center justify-center gap-1.5 border transition-colors ${
+                            micMuted
+                              ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                              : 'bg-white/[0.06] text-white border-white/10 hover:bg-white/[0.12]'
+                          }`}
+                        >
+                          <MorphIcon icon={micMuted ? MicOff : Mic} size={14} reducedMotion="user" />
+                          <span>{micMuted ? 'Micro coupé' : 'Micro actif'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopVoiceSession();
+                            setVoiceOpen(false);
+                          }}
+                          aria-label="Terminer la session vocale"
+                          className="h-9 px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <MorphIcon icon={PhoneOff} size={14} reducedMotion="user" />
+                          <span>Raccrocher</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {sending && (
                 <div className="flex items-center gap-2 text-xs text-sky-300 px-2 py-1">
                   <MorphIcon icon={Loader2} size={13} className="animate-spin" reducedMotion="user" />
@@ -684,7 +777,7 @@ export const AssistantView: React.FC<Props> = React.memo(
               </p>
             )}
 
-            {/* Chat Input Composer */}
+            {/* Chat Input Composer with Merged Circular Voice Live Icon */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -699,122 +792,42 @@ export const AssistantView: React.FC<Props> = React.memo(
                 placeholder="Poser une question hydrologique..."
                 aria-label="Message pour l'assistant Gemini"
                 disabled={sending}
-                className="flex-1 h-10 px-3 rounded-xl bg-[#050811]/90 border border-white/10 focus:border-sky-400/50 focus:outline-none text-xs text-white placeholder-slate-400"
+                className="flex-1 h-10 px-3.5 rounded-full bg-[#050811]/90 border border-white/10 focus:border-sky-400/50 focus:outline-none text-xs text-white placeholder-slate-400"
               />
-              <button
-                type="submit"
-                disabled={sending || !input.trim()}
-                aria-label="Envoyer le message"
-                className="h-10 w-10 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
-              >
-                <MorphIcon icon={Send} size={15} strokeWidth={2.2} reducedMotion="user" />
-              </button>
-            </form>
-          </>
-        ) : (
-          /* REAL-TIME VOICE CONVERSATION PANEL (gemini-3.8-live) */
-          <div className="spatial-card rounded-2xl p-4 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-10 h-10 rounded-2xl flex items-center justify-center border ${
-                    voiceStatus === 'live'
-                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
-                      : 'bg-white/[0.05] border-white/10 text-slate-300'
-                  }`}
-                >
-                  <MorphIcon
-                    icon={modelSpeaking ? Volume2 : voiceStatus === 'live' ? Radio : Mic}
-                    size={18}
-                    className={voiceStatus === 'live' ? 'animate-pulse' : ''}
-                    reducedMotion="user"
-                  />
-                </div>
-                <div>
-                  <h3 className="text-xs font-bold text-white">Conversation Vocale en Direct</h3>
-                  <p className="text-[10.5px] text-slate-400">
-                    {voiceStatus === 'live'
-                      ? modelSpeaking
-                        ? 'Assistant en train de parler...'
-                        : micMuted
-                        ? 'Microphone en sourdine'
-                        : 'Écoute active · Parlez naturellement'
-                      : voiceStatus === 'connecting'
-                      ? 'Connexion au flux audio Gemini Live...'
-                      : 'Audio bidirectionnel temps réel (Gemini Live)'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {voiceError && (
-              <p role="alert" className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
-                {voiceError}
-              </p>
-            )}
-
-            {/* Primary Voice Controls */}
-            <div className="flex items-center gap-2">
-              {voiceStatus === 'idle' || voiceStatus === 'error' ? (
+              {input.trim() ? (
                 <button
-                  type="button"
-                  onClick={startVoiceSession}
-                  className="flex-1 h-10 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors"
+                  type="submit"
+                  disabled={sending}
+                  aria-label="Envoyer le message"
+                  className="h-10 w-10 rounded-full bg-sky-400 hover:bg-sky-300 text-slate-950 flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
                 >
-                  <MorphIcon icon={Mic} size={15} strokeWidth={2.3} reducedMotion="user" />
-                  <span>Démarrer la session vocale</span>
+                  <MorphIcon icon={Send} size={15} strokeWidth={2.2} reducedMotion="user" />
                 </button>
               ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setMicMuted((m) => !m)}
-                    aria-label={micMuted ? 'Activer le microphone' : 'Couper le microphone'}
-                    className={`flex-1 h-10 rounded-xl font-semibold text-xs inline-flex items-center justify-center gap-1.5 border transition-colors ${
-                      micMuted
-                        ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-                        : 'bg-white/[0.06] text-white border-white/10 hover:bg-white/[0.12]'
-                    }`}
-                  >
-                    <MorphIcon icon={micMuted ? MicOff : Mic} size={14} reducedMotion="user" />
-                    <span>{micMuted ? 'Micro coupé' : 'Micro actif'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={stopVoiceSession}
-                    aria-label="Terminer la session vocale"
-                    className="h-10 px-4 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <MorphIcon icon={PhoneOff} size={14} reducedMotion="user" />
-                    <span>Raccrocher</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (voiceStatus === 'live' || voiceStatus === 'connecting') {
+                      stopVoiceSession();
+                      setVoiceOpen(false);
+                    } else {
+                      setVoiceOpen(true);
+                      void startVoiceSession();
+                    }
+                  }}
+                  aria-label="Lancer la conversation Voix Live"
+                  title="Voix Live"
+                  className={`h-10 w-10 rounded-full flex items-center justify-center shrink-0 shadow-md phi-transition ${
+                    voiceStatus === 'live' || voiceStatus === 'connecting'
+                      ? 'bg-emerald-400 text-slate-950 ring-2 ring-emerald-400/40 animate-pulse'
+                      : 'bg-white hover:bg-slate-100 text-slate-950 active:scale-95'
+                  }`}
+                >
+                  <VoiceLiveIcon size={21} />
+                </button>
               )}
-            </div>
-
-            {/* Live Transcript Feed */}
-            <div className="rounded-xl bg-[#050811]/90 border border-white/[0.07] p-3 min-h-[160px] max-h-[260px] overflow-y-auto scroller space-y-2">
-              {voiceTranscripts.length === 0 ? (
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Démarrez la session pour poser vos questions à voix haute sur le stress hydrique, les précipitations ou la zone sélectionnée. Vous pouvez interrompre l'assistant à tout moment.
-                </p>
-              ) : (
-                voiceTranscripts.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`text-[11.5px] leading-relaxed ${
-                      item.speaker === 'user' ? 'text-sky-200' : 'text-emerald-200'
-                    }`}
-                  >
-                    <span className="font-semibold uppercase text-[9.5px] tracking-wider opacity-75 mr-1.5">
-                      {item.speaker === 'user' ? 'Vous' : 'AQUA-PULSE'}
-                    </span>
-                    <span>{item.text}</span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+            </form>
+          </>
         )}
       </section>
     );

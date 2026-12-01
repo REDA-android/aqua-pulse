@@ -96,11 +96,16 @@ export function attachLiveVoiceBridge(server: HttpServer): void {
 
       if (msg.type === 'start') {
         closeGeminiSession();
-        const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+        const apiKey = (
+          process.env.GEMINI_API_KEY ||
+          process.env.GOOGLE_API_KEY ||
+          process.env.API_KEY ||
+          ''
+        ).trim();
         if (!apiKey) {
           safeSend(ws, {
             type: 'error',
-            message: 'Clé serveur GEMINI_API_KEY absente pour le mode vocal Gemini Live.',
+            message: 'Clé serveur GEMINI_API_KEY absente dans Settings > Secrets pour Gemini Live.',
           });
           return;
         }
@@ -108,17 +113,18 @@ export function attachLiveVoiceBridge(server: HttpServer): void {
         try {
           const ai = new GoogleGenAI({
             apiKey,
+            apiVersion: 'v1beta',
             httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
           });
 
-          liveSession = await ai.live.connect({
+          const session = await ai.live.connect({
             model: LIVE_MODEL,
             config: {
               responseModalities: [Modality.AUDIO],
               speechConfig: {
                 voiceConfig: {
                   prebuiltVoiceConfig: {
-                    voiceName: 'Aoede',
+                    voiceName: 'Zephyr',
                   },
                 },
               },
@@ -127,9 +133,6 @@ export function attachLiveVoiceBridge(server: HttpServer): void {
               outputAudioTranscription: {},
             },
             callbacks: {
-              onopen: () => {
-                safeSend(ws, { type: 'ready', model: LIVE_MODEL });
-              },
               onmessage: (serverMsg: LiveServerMessage) => {
                 const content = serverMsg.serverContent;
                 if (!content) return;
@@ -175,17 +178,56 @@ export function attachLiveVoiceBridge(server: HttpServer): void {
                   message: event?.message || 'Erreur de connexion Gemini Live.',
                 });
               },
-              onclose: () => {
+              onclose: (event?: { code?: number; reason?: string }) => {
                 liveSession = null;
                 if (!isClosing) {
+                  const reason = (event?.reason || '').trim();
+                  const lowerReason = reason.toLowerCase();
+                  if (
+                    lowerReason.includes('api key') ||
+                    lowerReason.includes('unauthenticated') ||
+                    lowerReason.includes('permission') ||
+                    event?.code === 1008
+                  ) {
+                    safeSend(ws, {
+                      type: 'error',
+                      message:
+                        'Connexion Gemini Live refusée : vérifiez GEMINI_API_KEY dans Settings > Secrets.',
+                    });
+                  } else if (event?.code && event.code !== 1000 && reason) {
+                    safeSend(ws, {
+                      type: 'error',
+                      message: `Gemini Live fermé (${event.code}) : ${reason}`,
+                    });
+                  }
                   safeSend(ws, { type: 'closed' });
                 }
               },
             },
           });
+
+          if (isClosing || ws.readyState !== WebSocket.OPEN) {
+            try {
+              session.close();
+            } catch {
+              // ignore
+            }
+            return;
+          }
+
+          liveSession = session;
+          safeSend(ws, { type: 'ready', model: LIVE_MODEL });
         } catch (err) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          safeSend(ws, { type: 'error', message: `Impossible de démarrer Gemini Live : ${errMsg}` });
+          const rawMsg = err instanceof Error ? err.message : String(err);
+          const lower = rawMsg.toLowerCase();
+          const friendly =
+            lower.includes('api key') ||
+            lower.includes('401') ||
+            lower.includes('unauthenticated') ||
+            lower.includes('permission')
+              ? 'Clé GEMINI_API_KEY invalide ou non autorisée pour Gemini Live. Vérifiez Settings > Secrets.'
+              : `Impossible de démarrer Gemini Live : ${rawMsg}`;
+          safeSend(ws, { type: 'error', message: friendly });
         }
         return;
       }

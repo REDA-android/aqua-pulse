@@ -1,10 +1,14 @@
 import {
   AnalysisResponse,
   CatalogStats,
+  EarthScienceProfile,
   GeocodeResult,
   GeeDatasetItem,
+  GeeExecutionResult,
   GemmaAdvisorData,
   LiveSpectralTile,
+  SoilMoistureHeatmapData,
+  SoilMoistureParam,
   SpectralIndexItem,
 } from '../types';
 import { ClientTtlCache } from './clientCache';
@@ -12,25 +16,41 @@ import { ClientTtlCache } from './clientCache';
 const analysisCache = new ClientTtlCache<AnalysisResponse>({
   namespace: 'analysis',
   ttlMs: 10 * 60 * 1000, // 10 min
-  maxEntries: 40,
+  maxEntries: 12,
+  persistSession: false,
 });
 
 const spectralTileCache = new ClientTtlCache<LiveSpectralTile>({
   namespace: 'spectral_tile',
   ttlMs: 30 * 60 * 1000, // 30 min
-  maxEntries: 80,
+  maxEntries: 30,
+  persistSession: false,
 });
 
 const geocodeCache = new ClientTtlCache<GeocodeResult[]>({
   namespace: 'geocode',
   ttlMs: 15 * 60 * 1000, // 15 min
-  maxEntries: 50,
+  maxEntries: 25,
 });
 
 const catalogStatsCache = new ClientTtlCache<CatalogStats>({
   namespace: 'catalog_stats',
   ttlMs: 60 * 60 * 1000, // 60 min
   maxEntries: 1,
+});
+
+const earthScienceCache = new ClientTtlCache<EarthScienceProfile>({
+  namespace: 'earth_science',
+  ttlMs: 30 * 60 * 1000, // 30 min
+  maxEntries: 15,
+  persistSession: false,
+});
+
+const soilHeatmapCache = new ClientTtlCache<SoilMoistureHeatmapData>({
+  namespace: 'soil_heatmap',
+  ttlMs: 30 * 60 * 1000, // 30 min
+  maxEntries: 8,
+  persistSession: false,
 });
 
 function analysisCacheKey(params: {
@@ -54,14 +74,54 @@ export function updateCachedAnalysisBrief(
   analysisCache.update(key, (prev) => ({ ...prev, gemma_advisor: gemma }));
 }
 
+export function updateCachedAnalysisEarthScience(
+  params: { latitude: number; longitude: number; radius_m?: number; spectral_index?: string },
+  earthScience: EarthScienceProfile
+): void {
+  const key = analysisCacheKey(params);
+  analysisCache.update(key, (prev) => ({ ...prev, earth_science: earthScience }));
+}
+
+async function parseJsonResponse<T>(res: Response, fallbackMessage: string): Promise<T> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const rawText = await res.text();
+
+  let parsed: any = null;
+  if (rawText && (contentType.includes('application/json') || rawText.trim().startsWith('{') || rawText.trim().startsWith('['))) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!res.ok) {
+    const detail = parsed && typeof parsed.detail === 'string' ? parsed.detail : null;
+    throw new Error(detail || `${fallbackMessage} (${res.status})`);
+  }
+
+  if (parsed === null) {
+    if (rawText.includes('Starting Server')) {
+      throw new Error(
+        'Le serveur backend redémarre. Patientez 2 secondes puis réessayez.'
+      );
+    }
+    throw new Error(
+      "Le serveur API n'a pas renvoyé de réponse JSON valide. Vérifiez que le serveur backend est actif et réessayez."
+    );
+  }
+
+  return parsed as T;
+}
+
 export async function geocodePlace(query: string): Promise<GeocodeResult[]> {
   const normalized = query.trim().toLowerCase();
   return geocodeCache.getOrFetch(normalized, async () => {
     const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`);
-    if (!res.ok) {
-      throw new Error('Impossible de rechercher ce lieu pour le moment.');
-    }
-    const data = await res.json();
+    const data = await parseJsonResponse<{ results?: GeocodeResult[] }>(
+      res,
+      'Impossible de rechercher ce lieu pour le moment'
+    );
     return data.results || [];
   });
 }
@@ -82,13 +142,7 @@ export async function runHydricAnalysis(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
-
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.detail || `Erreur serveur (${res.status})`);
-    }
-
-    return res.json();
+    return parseJsonResponse<AnalysisResponse>(res, 'Erreur serveur lors de l’analyse');
   });
 }
 
@@ -104,13 +158,25 @@ export async function fetchGemmaBrief(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
+  return parseJsonResponse<GemmaAdvisorData>(res, 'Briefing indisponible');
+}
 
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.detail || `Briefing indisponible (${res.status})`);
-  }
-
-  return res.json();
+export async function fetchEarthScience(params: {
+  lat: number;
+  lon: number;
+}): Promise<EarthScienceProfile> {
+  const key = `${params.lat.toFixed(2)},${params.lon.toFixed(2)}`;
+  return earthScienceCache.getOrFetch(key, async () => {
+    const qs = new URLSearchParams({
+      lat: String(params.lat),
+      lon: String(params.lon),
+    });
+    const res = await fetch(`/api/earth-science?${qs.toString()}`);
+    return parseJsonResponse<EarthScienceProfile>(
+      res,
+      'Données SoilGrids / USGS / GBIF / Copernicus indisponibles'
+    );
+  });
 }
 
 export async function fetchLiveSpectralTile(params: {
@@ -126,19 +192,37 @@ export async function fetchLiveSpectralTile(params: {
       index: params.index,
     });
     const res = await fetch(`/api/spectral/tile?${qs.toString()}`);
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.detail || `Tuile spectrale indisponible (${res.status})`);
-    }
-    return res.json();
+    return parseJsonResponse<LiveSpectralTile>(res, 'Tuile spectrale indisponible');
+  });
+}
+
+export async function fetchNasaSoilHeatmap(params: {
+  lat: number;
+  lon: number;
+  param?: SoilMoistureParam;
+}): Promise<SoilMoistureHeatmapData> {
+  const param: SoilMoistureParam = params.param === 'GWETROOT' ? 'GWETROOT' : 'GWETTOP';
+  const qLat = Math.round(params.lat * 2) / 2;
+  const qLon = Math.round(params.lon * 2) / 2;
+  const key = `${param}:${qLat.toFixed(1)},${qLon.toFixed(1)}`;
+  return soilHeatmapCache.getOrFetch(key, async () => {
+    const qs = new URLSearchParams({
+      lat: String(params.lat),
+      lon: String(params.lon),
+      param,
+    });
+    const res = await fetch(`/api/nasa/soil-heatmap?${qs.toString()}`);
+    return parseJsonResponse<SoilMoistureHeatmapData>(
+      res,
+      'Carte thermique NASA POWER indisponible'
+    );
   });
 }
 
 export async function fetchCatalogStats(): Promise<CatalogStats> {
   return catalogStatsCache.getOrFetch('stats', async () => {
     const res = await fetch('/api/catalog/stats');
-    if (!res.ok) throw new Error('Erreur chargement stats catalogue');
-    return res.json();
+    return parseJsonResponse<CatalogStats>(res, 'Erreur chargement stats catalogue');
   });
 }
 
@@ -160,8 +244,7 @@ export async function fetchSpectralIndices(params: {
   if (params.offset) qs.set('offset', String(params.offset));
 
   const res = await fetch(`/api/catalog/indices?${qs.toString()}`);
-  if (!res.ok) throw new Error('Erreur chargement indices spectraux');
-  return res.json();
+  return parseJsonResponse(res, 'Erreur chargement indices spectraux');
 }
 
 export async function fetchGeeDatasets(params: {
@@ -179,8 +262,20 @@ export async function fetchGeeDatasets(params: {
   if (params.offset) qs.set('offset', String(params.offset));
 
   const res = await fetch(`/api/catalog/datasets?${qs.toString()}`);
-  if (!res.ok) throw new Error('Erreur chargement datasets GEE');
-  return res.json();
+  return parseJsonResponse(res, 'Erreur chargement datasets GEE');
+}
+
+export async function executeGeeScript(params: {
+  script: string;
+  latitude: number;
+  longitude: number;
+}): Promise<GeeExecutionResult> {
+  const res = await fetch('/api/gee/execute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return parseJsonResponse<GeeExecutionResult>(res, 'Erreur exécution du script GEE');
 }
 
 export async function sendAssistantChat(params: {
@@ -198,6 +293,14 @@ export async function sendAssistantChat(params: {
     precip30dMm?: number | null;
     waterBalance7dMm?: number | null;
     spectralIndex?: string;
+    soilPh?: number | null;
+    soilTexture?: string;
+    soilClayPct?: number | null;
+    soilSandPct?: number | null;
+    seismicCount?: number | null;
+    maxQuakeMag?: number | null;
+    biodiversityOccurrences?: number | null;
+    topSpecies?: string[];
   };
 }): Promise<{
   reply: string;
@@ -211,11 +314,5 @@ export async function sendAssistantChat(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.detail || `Assistant IA indisponible (${res.status})`);
-  }
-
-  return res.json();
+  return parseJsonResponse(res, 'Assistant IA indisponible');
 }

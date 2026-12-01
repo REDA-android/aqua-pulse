@@ -6,12 +6,33 @@
   color-scheme: dark;
   --brand-accent: #38bdf8;
   --brand-emerald: #34d399;
-  --surface-glass: rgba(8, 13, 24, 0.88);
-  --surface-glass-strong: rgba(7, 11, 21, 0.94);
-  --border-hairline: rgba(255, 255, 255, 0.085);
-  --border-highlight: rgba(255, 255, 255, 0.06);
-  --scrollbar-thumb: #475569;
-  --scrollbar-track: #090e1a;
+  --surface-glass: rgba(10, 17, 32, 0.58);
+  --surface-glass-strong: rgba(8, 13, 26, 0.74);
+  --glass-specular-top: rgba(255, 255, 255, 0.28);
+  --glass-specular-side: rgba(255, 255, 255, 0.11);
+  --glass-specular-bottom: rgba(0, 0, 0, 0.36);
+  --border-hairline: rgba(255, 255, 255, 0.155);
+  --border-highlight: rgba(255, 255, 255, 0.24);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.42);
+  --scrollbar-track: transparent;
+  /* Golden Ratio (1.618 / 1.61) Adaptive Spatial & Harmonic Scale */
+  --phi: 1.618;
+  --phi-major: 61.8%;
+  --phi-minor: 38.2%;
+  --space-phi-1: 5px;
+  --space-phi-2: 8px;
+  --space-phi-3: 13px;
+  --space-phi-4: 21px;
+  --space-phi-5: 34px;
+  --text-phi-micro: 10px;
+  --text-phi-caption: 12px;
+  --text-phi-body: 14px;
+  --text-phi-title: 22px;
+  --text-phi-hero: 36px;
+  --motion-phi-curve: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-phi-fast: 150ms;
+  --motion-phi-base: 220ms;
+  --motion-phi-panel: 260ms;
 }
 
 @layer base {
@@ -27,6 +48,8 @@
     background-color: #050811;
     color: #f1f5f9;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overscroll-behavior: none;
     touch-action: manipulation;
     accent-color: var(--brand-accent);
@@ -57,38 +80,107 @@
   }
 }
 
-/* Pro Spatial Glass Surfaces */
-.spatial-panel {
-  background: var(--surface-glass);
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid var(--border-hairline);
-  isolation: isolate;
-  transform: translate3d(0, 0, 0);
-  box-shadow:
-    inset 0 1px 0 var(--border-highlight),
-    0 20px 48px -12px rgba(0, 0, 0, 0.72),
-    0 4px 16px -4px rgba(0, 0, 0, 0.45);
+/* Liquid Glass Spatial Surfaces (GPU-optimized fill-rate) */
+@layer components {
+  .spatial-panel {
+    background:
+      radial-gradient(125% 85% at 14% 0%, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.03) 40%, transparent 72%),
+      linear-gradient(160deg, rgba(16, 28, 50, 0.78) 0%, rgba(9, 15, 29, 0.86) 52%, rgba(5, 9, 20, 0.92) 100%);
+    backdrop-filter: blur(12px) saturate(145%);
+    -webkit-backdrop-filter: blur(12px) saturate(145%);
+    border: 1px solid var(--border-hairline);
+    isolation: isolate;
+    contain: style;
+    box-shadow:
+      inset 0 1px 0.5px var(--glass-specular-top),
+      inset 1px 0 0 var(--glass-specular-side),
+      inset 0 -1px 0 var(--glass-specular-bottom),
+      0 18px 40px -14px rgba(0, 0, 0, 0.68);
+  }
+
+  .spatial-card {
+    background:
+      linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(15, 23, 42, 0.56) 34%, rgba(7, 12, 24, 0.72) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 108px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 6px 18px -10px rgba(0, 0, 0, 0.4);
+  }
+
+  .spatial-card-hover {
+    transition:
+      border-color var(--motion-phi-fast) var(--motion-phi-curve),
+      background-color var(--motion-phi-fast) var(--motion-phi-curve),
+      transform var(--motion-phi-fast) var(--motion-phi-curve);
+  }
+  .spatial-card-hover:hover {
+    background:
+      linear-gradient(165deg, rgba(255, 255, 255, 0.1) 0%, rgba(22, 34, 58, 0.68) 40%, rgba(10, 17, 32, 0.78) 100%);
+    border-color: rgba(56, 189, 248, 0.34);
+    transform: translate3d(0, -1px, 0);
+  }
+
+  .liquid-glass-divider {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.92) 48%,
+      rgba(255, 255, 255, 0.18) 100%
+    );
+    box-shadow:
+      0 0 0 1px rgba(5, 8, 17, 0.48),
+      0 0 14px rgba(56, 189, 248, 0.28);
+  }
+
+  .liquid-glass-handle {
+    background:
+      radial-gradient(120% 100% at 24% 12%, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.08) 46%, rgba(9, 15, 28, 0.82) 100%);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.36);
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.5),
+      0 8px 24px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(5, 8, 17, 0.45);
+    transition:
+      transform 140ms var(--motion-phi-curve),
+      border-color 140ms var(--motion-phi-curve);
+  }
+  .liquid-glass-handle:hover,
+  .liquid-glass-handle[data-dragging='true'] {
+    border-color: rgba(125, 211, 252, 0.75);
+  }
+
+  .liquid-glass-label {
+    background:
+      linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(10, 17, 32, 0.76) 44%, rgba(6, 10, 22, 0.86) 100%);
+    backdrop-filter: blur(10px) saturate(145%);
+    -webkit-backdrop-filter: blur(10px) saturate(145%);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      0 8px 20px -6px rgba(0, 0, 0, 0.52);
+  }
 }
 
-.spatial-card {
-  background: rgba(15, 23, 42, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-.spatial-card-hover {
-  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
-}
-.spatial-card-hover:hover {
-  background: rgba(20, 30, 52, 0.72);
-  border-color: rgba(56, 189, 248, 0.28);
-}
-
-/* Leaflet Overrides for Pro Dark Aesthetics */
+/* Leaflet Fluid GPU-Composited Overrides for Dark Liquid Glass */
 .leaflet-container {
   background: #050811 !important;
   font-family: 'Inter', sans-serif !important;
+}
+
+.leaflet-tile-pane {
+  contain: layout style;
+}
+
+.leaflet-zoom-anim .leaflet-zoom-animated {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.leaflet-fade-anim .leaflet-tile {
+  transition: opacity 120ms ease-out;
 }
 
 .leaflet-container img.leaflet-tile {
@@ -96,10 +188,14 @@
 }
 
 .leaflet-control-attribution {
-  background: rgba(5, 8, 17, 0.82) !important;
+  background: rgba(8, 13, 25, 0.78) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #94a3b8 !important;
   font-size: 10px !important;
-  border-top-left-radius: 8px;
+  border-top-left-radius: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
   padding: 2px 8px !important;
 }
 .leaflet-control-attribution a {
@@ -110,6 +206,7 @@
 .scroller {
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
+  scroll-behavior: smooth;
 }
 
 @supports not (scrollbar-color: auto) {
@@ -127,6 +224,19 @@
     background: var(--scrollbar-thumb);
     border-radius: 9999px;
   }
+}
+
+/* Native Touch Scroller for Independent Phone UI (zero desktop track/arrows) */
+.mobile-scroller {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+.mobile-scroller::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Brand-Consistent Range Sliders with @supports not fallback */
@@ -173,10 +283,174 @@ input[type='range'] {
   }
 }
 
+/* Golden Ratio (--motion-phi-curve) Keyframe Entrances */
+@keyframes phi-enter-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--space-phi-2), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes phi-menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--space-phi-1), 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .safe-pt {
   padding-top: env(safe-area-inset-top);
 }
 
 .safe-pb {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ==========================================================================
+   Golden Ratio (1.618) Motion & Spatial Utility Classes
+   ========================================================================== */
+@layer utilities {
+  /* --motion-phi-curve Transitions for Panels, Drawers, Splits & Menus */
+  .phi-transition {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: var(--motion-phi-fast);
+    transition-timing-function: var(--motion-phi-curve);
+  }
+
+  .phi-panel-transition {
+    transition-property: transform, opacity, visibility;
+    transition-duration: var(--motion-phi-panel), var(--motion-phi-base), var(--motion-phi-panel);
+    transition-timing-function: var(--motion-phi-curve);
+  }
+
+  .phi-sheet-transition {
+    transition-property: transform, height, opacity, visibility;
+    transition-duration: var(--motion-phi-panel), var(--motion-phi-panel), var(--motion-phi-base), var(--motion-phi-panel);
+    transition-timing-function: var(--motion-phi-curve);
+  }
+
+  .phi-split-transition {
+    transition-property: width, transform, opacity, visibility;
+    transition-duration: var(--motion-phi-panel), var(--motion-phi-panel), var(--motion-phi-base), var(--motion-phi-panel);
+    transition-timing-function: var(--motion-phi-curve);
+  }
+
+  .phi-menu-transition {
+    transition-property: transform, opacity, visibility;
+    transition-duration: var(--motion-phi-fast), var(--motion-phi-fast), var(--motion-phi-fast);
+    transition-timing-function: var(--motion-phi-curve);
+    transform-origin: bottom left;
+  }
+
+  .phi-enter-up {
+    animation: phi-enter-up var(--motion-phi-base) var(--motion-phi-curve) both;
+  }
+
+  .phi-menu-enter {
+    animation: phi-menu-in var(--motion-phi-fast) var(--motion-phi-curve) both;
+  }
+
+  /* Golden Ratio (1.618) Spacing Utilities (5 / 8 / 13 / 21 / 34px) */
+  .p-phi-1 { padding: var(--space-phi-1); }
+  .p-phi-2 { padding: var(--space-phi-2); }
+  .p-phi-3 { padding: var(--space-phi-3); }
+  .p-phi-4 { padding: var(--space-phi-4); }
+  .p-phi-5 { padding: var(--space-phi-5); }
+
+  .px-phi-1 { padding-left: var(--space-phi-1); padding-right: var(--space-phi-1); }
+  .px-phi-2 { padding-left: var(--space-phi-2); padding-right: var(--space-phi-2); }
+  .px-phi-3 { padding-left: var(--space-phi-3); padding-right: var(--space-phi-3); }
+  .px-phi-4 { padding-left: var(--space-phi-4); padding-right: var(--space-phi-4); }
+  .px-phi-5 { padding-left: var(--space-phi-5); padding-right: var(--space-phi-5); }
+
+  .py-phi-1 { padding-top: var(--space-phi-1); padding-bottom: var(--space-phi-1); }
+  .py-phi-2 { padding-top: var(--space-phi-2); padding-bottom: var(--space-phi-2); }
+  .py-phi-3 { padding-top: var(--space-phi-3); padding-bottom: var(--space-phi-3); }
+  .py-phi-4 { padding-top: var(--space-phi-4); padding-bottom: var(--space-phi-4); }
+  .py-phi-5 { padding-top: var(--space-phi-5); padding-bottom: var(--space-phi-5); }
+
+  .mx-phi-2 { margin-left: var(--space-phi-2); margin-right: var(--space-phi-2); }
+  .mx-phi-3 { margin-left: var(--space-phi-3); margin-right: var(--space-phi-3); }
+  .mt-phi-1 { margin-top: var(--space-phi-1); }
+  .mt-phi-2 { margin-top: var(--space-phi-2); }
+  .mt-phi-3 { margin-top: var(--space-phi-3); }
+  .mb-phi-2 { margin-bottom: var(--space-phi-2); }
+
+  .gap-phi-1 { gap: var(--space-phi-1); }
+  .gap-phi-2 { gap: var(--space-phi-2); }
+  .gap-phi-3 { gap: var(--space-phi-3); }
+  .gap-phi-4 { gap: var(--space-phi-4); }
+  .gap-phi-5 { gap: var(--space-phi-5); }
+
+  .space-y-phi-1 > :not([hidden]) ~ :not([hidden]) { margin-top: var(--space-phi-1); }
+  .space-y-phi-2 > :not([hidden]) ~ :not([hidden]) { margin-top: var(--space-phi-2); }
+  .space-y-phi-3 > :not([hidden]) ~ :not([hidden]) { margin-top: var(--space-phi-3); }
+  .space-y-phi-4 > :not([hidden]) ~ :not([hidden]) { margin-top: var(--space-phi-4); }
+
+  /* Golden Ratio (1.618) Proportions, Aspect Ratios & Dimensions */
+  .w-phi-major { width: var(--phi-major); }
+  .w-phi-minor { width: var(--phi-minor); }
+  .h-phi-major { height: var(--phi-major); }
+  .h-phi-minor { height: var(--phi-minor); }
+  .w-phi-dock { width: calc(242px * var(--phi)); }
+  .h-phi-control { height: var(--space-phi-5); }
+  .h-phi-touch { min-height: 44px; min-width: 44px; }
+  .h-phi-nav { height: 60px; }
+
+  .phi-aspect { aspect-ratio: 1.618 / 1; }
+  .phi-aspect-portrait { aspect-ratio: 1 / 1.618; }
+
+  /* Golden Ratio Harmonic Typography */
+  .text-phi-micro { font-size: var(--text-phi-micro); }
+  .text-phi-caption { font-size: var(--text-phi-caption); }
+  .text-phi-body { font-size: var(--text-phi-body); }
+  .text-phi-title { font-size: var(--text-phi-title); }
+  .text-phi-hero { font-size: var(--text-phi-hero); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phi-transition,
+  .phi-panel-transition,
+  .phi-sheet-transition,
+  .phi-split-transition,
+  .phi-menu-transition,
+  .spatial-card-hover,
+  .liquid-glass-handle,
+  .leaflet-zoom-anim .leaflet-zoom-animated,
+  .leaflet-fade-anim .leaflet-tile {
+    transition: none !important;
+  }
+
+  .phi-enter-up,
+  .phi-menu-enter {
+    animation: none !important;
+  }
+}
+
+/* Automatic Lite Performance Mode for low-core / low-RAM / slow-GPU hardware */
+html[data-perf-tier='lite'] .spatial-panel,
+html[data-perf-tier='lite'] .liquid-glass-handle,
+html[data-perf-tier='lite'] .liquid-glass-label,
+html[data-perf-tier='lite'] .leaflet-control-attribution {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(8, 13, 25, 0.94) !important;
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.65) !important;
+}
+
+html[data-perf-tier='lite'] .animate-ping,
+html[data-perf-tier='lite'] .animate-pulse {
+  animation: none !important;
 }
