@@ -40,3 +40,24 @@ test('parseMarkdownBlocks parses Gemini headings, bold titles, bullet lists, and
     assert.equal(blocks[3].items[0][0].value, 'Jours 1–2 :');
   }
 });
+
+test('parseMarkdownBlocks preserves sequential 1, 2, 3 numbering across blank-line separated sections', () => {
+  const brief = [
+    '1. Diagnostic (Rabat) : Stress faible.',
+    '',
+    '2. Projection WeatherNext à 7 jours : Bilan équilibré.',
+    '',
+    '3. Actions terrain prioritaires :',
+    '- Action A',
+    '- Action B',
+  ].join('\n');
+
+  const blocks = parseMarkdownBlocks(brief);
+  const ordered = blocks.filter((b) => b.type === 'ordered-list');
+  assert.equal(ordered.length, 3);
+  assert.deepEqual(
+    ordered.map((b) => (b.type === 'ordered-list' ? b.start : 0)),
+    [1, 2, 3]
+  );
+});
+

@@ -195,6 +195,166 @@
         }
       },
       "required": ["ownerId", "sessionId", "role", "text", "mode", "createdAt"]
+    },
+    "CuratedItem": {
+      "title": "CuratedItem",
+      "description": "Saved scientific literature, molecule, clinical trial, or dataset curated by an authenticated AQUA-PULSE user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the curator."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["literature", "molecule", "trial", "github", "dataset", "document"],
+          "description": "Curated record category."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220,
+          "description": "Title of the record or molecule."
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Source database (OpenAlex, arXiv, ChEMBL, PubChem, MassBank, ClinicalTrials, GitHub, Gemini)."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional summary or notes."
+        },
+        "referenceUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional canonical external URI."
+        },
+        "identifier": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional DOI, ChEMBL ID, SMILES, NCT ID, or formula."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["ownerId", "kind", "title", "source", "createdAt", "updatedAt"]
+    },
+    "WatchedZone": {
+      "title": "WatchedZone",
+      "description": "Automated geospatial threshold alert rule owned by an authenticated AQUA-PULSE user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the zone owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable name of the monitored zone."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "WGS84 latitude (-90 to 90)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "WGS84 longitude (-180 to 180)."
+        },
+        "metric": {
+          "type": "string",
+          "enum": ["spectral_index", "spectral_zscore", "hydric_risk", "temp_max_c", "precip_7d_mm", "soil_wetness"],
+          "description": "Monitored physical or spectral metric."
+        },
+        "spectralIndex": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Optional spectral index code (e.g. NDWI, NDVI)."
+        },
+        "operator": {
+          "type": "string",
+          "enum": ["lt", "lte", "gt", "gte"],
+          "description": "Threshold comparison operator."
+        },
+        "threshold": {
+          "type": "number",
+          "description": "Numeric threshold value."
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "critical"],
+          "description": "Alert severity level."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether automated checks are enabled."
+        },
+        "aoiAreaKm2": {
+          "type": "number",
+          "description": "Optional geodesic area in km2 when created from an AOI polygon."
+        },
+        "aoiBbox": {
+          "type": "array",
+          "description": "Optional bounding box [west, south, east, north] (strictly 4 numbers)."
+        },
+        "lastValue": {
+          "type": "number",
+          "description": "Latest measured metric value."
+        },
+        "lastTriggered": {
+          "type": "boolean",
+          "description": "Whether the latest evaluation triggered the alert."
+        },
+        "lastCheckedAtMs": {
+          "type": "number",
+          "description": "Epoch ms of the latest evaluation."
+        },
+        "lastSummary": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Human-readable evaluation summary."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "latitude",
+        "longitude",
+        "metric",
+        "operator",
+        "threshold",
+        "severity",
+        "enabled",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -213,6 +373,14 @@
     "/chatSessions/{sessionId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages belonging to a specific persisted chat session."
+    },
+    "/curatedItems/{itemId}": {
+      "schema": { "$ref": "#/entities/CuratedItem" },
+      "description": "Curated scientific records owned by authenticated users."
+    },
+    "/watchedZones/{zoneId}": {
+      "schema": { "$ref": "#/entities/WatchedZone" },
+      "description": "Automated threshold monitoring rules owned by authenticated users."
     }
   }
 }

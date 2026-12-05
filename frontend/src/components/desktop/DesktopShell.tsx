@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { Button, Spinner, TabBar } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import {
   Activity,
+  BellRing,
   Crosshair,
   Database,
   FolderOpen,
@@ -16,6 +18,7 @@ import {
   X,
 } from 'lucide';
 import { AnalysisResponse, BasemapId, StudioTab } from '../../types';
+import { LiquidGlassSurface } from '../LiquidGlassSurface';
 
 interface Props {
   gmpQuotaExceeded: boolean;
@@ -44,18 +47,20 @@ interface Props {
   onDismissWelcomeCard: () => void;
   headerMorphIcon: any;
   studioContent: React.ReactNode;
+  activeAlertCount?: number;
 }
 
 const STUDIO_TABS: Array<{ id: StudioTab; label: string; icon: any }> = [
-  { id: 'telemetry', label: 'Hydrique', icon: Activity },
+  { id: 'telemetry', label: 'Analyse', icon: Activity },
   { id: 'satellite', label: 'Satellite', icon: Satellite },
+  { id: 'monitoring', label: 'Veille', icon: BellRing },
   { id: 'catalog', label: 'Catalogue', icon: Database },
   { id: 'assistant', label: 'Assistant', icon: MessageSquare },
 ];
 
 /**
  * Independent Desktop PC UI Shell (>= 1180px workstation).
- * Features top spatial command bar, wide omni-search, and floating right w-phi-dock Studio panel.
+ * Powered by Glisse Liquid Glass: floating spatial command bar, omni-search, and right Studio dock.
  */
 export const DesktopShell: React.FC<Props> = React.memo(
   ({
@@ -85,18 +90,39 @@ export const DesktopShell: React.FC<Props> = React.memo(
     onDismissWelcomeCard,
     headerMorphIcon,
     studioContent,
+    activeAlertCount = 0,
   }) => {
+    const tabBarItems = useMemo(
+      () =>
+        STUDIO_TABS.map((tab) => ({
+          value: tab.id,
+          label:
+            tab.id === 'monitoring' && activeAlertCount > 0
+              ? `Veille (${activeAlertCount})`
+              : tab.label,
+          icon: <MorphIcon icon={tab.icon} size={14} strokeWidth={2.1} reducedMotion="user" />,
+        })),
+      [activeAlertCount]
+    );
+
     return (
       <>
-        {/* 1. DESKTOP WORKSTATION TOP COMMAND BAR */}
+        {/* 1. DESKTOP WORKSTATION TOP COMMAND BAR (Glisse Liquid Glass) */}
         <header
           role="banner"
           className={`fixed inset-x-3 z-30 pointer-events-none flex items-start justify-between gap-2.5 ${
             gmpQuotaExceeded ? 'top-12' : 'top-3'
           }`}
         >
-          {/* Brand Badge */}
-          <div className="spatial-panel h-11 px-3 rounded-2xl flex items-center gap-2.5 shrink-0 pointer-events-auto">
+          {/* Brand Badge (Refractive Liquid Glass) */}
+          <LiquidGlassSurface
+            cornerRadius={18}
+            bezelWidth={16}
+            displacementScale={26}
+            aberrationIntensity={1.6}
+            className="h-11 shrink-0 pointer-events-auto"
+            contentClassName="px-3 flex items-center gap-2.5"
+          >
             <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-md shadow-sky-500/20 shrink-0">
               <MorphIcon icon={headerMorphIcon} size={15} strokeWidth={2.5} reducedMotion="user" />
             </div>
@@ -104,133 +130,155 @@ export const DesktopShell: React.FC<Props> = React.memo(
               <h1 className="text-xs font-extrabold tracking-tight text-white whitespace-nowrap">
                 AQUA-PULSE
               </h1>
-              <p className="text-[9.5px] font-mono text-slate-400 whitespace-nowrap">
+              <p className="text-[9.5px] font-mono text-slate-300/80 whitespace-nowrap">
                 Sentinel-2 · NASA · GEE
               </p>
             </div>
-          </div>
+          </LiquidGlassSurface>
 
-          {/* Omni-Search */}
+          {/* Omni-Search (Refractive Liquid Glass) */}
           <div className="relative flex-1 max-w-2xl mr-auto min-w-0 pointer-events-auto">
-            <form
-              onSubmit={onSubmitSearch}
-              role="search"
-              aria-label="Rechercher un lieu sur Terre"
-              className="spatial-panel h-11 rounded-2xl flex items-center pl-3 pr-1.5 gap-1.5 focus-within:border-sky-400/50 phi-transition"
+            <LiquidGlassSurface
+              cornerRadius={18}
+              bezelWidth={18}
+              displacementScale={28}
+              aberrationIntensity={1.8}
+              className="h-11"
+              contentClassName="flex items-center"
             >
-              <MorphIcon
-                icon={searching || isLoading ? Loader2 : Search}
-                size={15}
-                className={
-                  searching || isLoading
-                    ? 'animate-spin text-sky-400 shrink-0'
-                    : 'text-slate-400 shrink-0'
-                }
-                reducedMotion="user"
-              />
-              <input
-                id="place-search-input"
-                name="place_query"
-                type="search"
-                value={query}
-                onChange={(e) => onChangeQuery(e.target.value)}
-                placeholder="Rechercher un barrage, lac, région..."
-                aria-label="Nom du lieu à analyser"
-                className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none min-w-0"
-              />
-              <button
-                type="button"
-                onClick={onGps}
-                disabled={gpsBusy || isLoading}
-                title="Ma Position GPS"
-                aria-label="Utiliser ma position GPS actuelle"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-emerald-400 hover:bg-emerald-400/15 phi-transition shrink-0 disabled:opacity-40"
+              <form
+                onSubmit={onSubmitSearch}
+                role="search"
+                aria-label="Rechercher un lieu sur Terre"
+                className="w-full h-full flex items-center pl-3 pr-1.5 gap-1.5"
               >
-                <MorphIcon
-                  icon={gpsBusy ? Loader2 : Crosshair}
-                  size={15}
-                  className={gpsBusy ? 'animate-spin' : ''}
-                  reducedMotion="user"
+                {searching || isLoading ? (
+                  <Spinner size="sm" className="text-sky-400 shrink-0" />
+                ) : (
+                  <MorphIcon icon={Search} size={15} className="text-slate-300 shrink-0" reducedMotion="user" />
+                )}
+                <input
+                  id="place-search-input"
+                  name="place_query"
+                  type="search"
+                  value={query}
+                  onChange={(e) => onChangeQuery(e.target.value)}
+                  placeholder="Rechercher un barrage, lac, région..."
+                  aria-label="Nom du lieu à analyser"
+                  className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none min-w-0"
                 />
-              </button>
-              <button
-                type="button"
-                onClick={onPickFolder}
-                disabled={isLoading}
-                title="Charger un dossier local GeoJSON"
-                aria-label="Charger un dossier local GeoJSON"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-sky-400 hover:bg-sky-400/15 phi-transition shrink-0 disabled:opacity-40"
-              >
-                <MorphIcon
-                  icon={isNativeFsSupported ? FolderOpen : UploadCloud}
-                  size={15}
-                  reducedMotion="user"
-                />
-              </button>
-              {isNativeFsSupported && (
                 <button
                   type="button"
-                  onClick={onPickFallbackFolder}
-                  disabled={isLoading}
-                  title="Import dossier secours (webkitdirectory)"
-                  aria-label="Importer un dossier local de secours"
-                  className="flex w-8 h-8 rounded-xl items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 phi-transition shrink-0"
+                  onClick={onGps}
+                  disabled={gpsBusy || isLoading}
+                  title="Ma Position GPS"
+                  aria-label="Utiliser ma position GPS actuelle"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-400 hover:bg-emerald-400/15 phi-transition shrink-0 disabled:opacity-40"
                 >
-                  <MorphIcon icon={UploadCloud} size={14} reducedMotion="user" />
+                  <MorphIcon
+                    icon={gpsBusy ? Loader2 : Crosshair}
+                    size={15}
+                    className={gpsBusy ? 'animate-spin' : ''}
+                    reducedMotion="user"
+                  />
                 </button>
-              )}
-            </form>
+                <button
+                  type="button"
+                  onClick={onPickFolder}
+                  disabled={isLoading}
+                  title="Charger un dossier local GeoJSON"
+                  aria-label="Charger un dossier local GeoJSON"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-sky-400 hover:bg-sky-400/15 phi-transition shrink-0 disabled:opacity-40"
+                >
+                  <MorphIcon
+                    icon={isNativeFsSupported ? FolderOpen : UploadCloud}
+                    size={15}
+                    reducedMotion="user"
+                  />
+                </button>
+                {isNativeFsSupported && (
+                  <button
+                    type="button"
+                    onClick={onPickFallbackFolder}
+                    disabled={isLoading}
+                    title="Import dossier secours (webkitdirectory)"
+                    aria-label="Importer un dossier local de secours"
+                    className="flex w-8 h-8 rounded-full items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 phi-transition shrink-0"
+                  >
+                    <MorphIcon icon={UploadCloud} size={14} reducedMotion="user" />
+                  </button>
+                )}
+              </form>
+            </LiquidGlassSurface>
             {searchDropdowns}
           </div>
 
-          {/* Right Controls */}
+          {/* Right Controls (Glisse Buttons) */}
           <div className="flex items-center gap-2 pointer-events-auto shrink-0">
             {authButton}
 
             {selectedCoords && (
-              <button
+              <Button
                 type="button"
+                variant="glass"
+                size="lg"
                 onClick={onReset}
                 aria-label="Réinitialiser et revenir à l'état vide"
-                className="spatial-panel h-11 px-3 rounded-2xl text-xs font-medium text-slate-300 hover:text-white hover:border-white/20 inline-flex items-center gap-1.5 phi-transition"
+                icon={<MorphIcon icon={RotateCcw} size={14} reducedMotion="user" />}
+                className="aq-glisse-btn !h-11"
               >
-                <MorphIcon icon={RotateCcw} size={14} reducedMotion="user" />
-                <span>Reset</span>
-              </button>
+                Reset
+              </Button>
             )}
 
-            <button
+            <Button
               type="button"
+              variant={dockOpen ? 'filled' : 'glass'}
+              tint={dockOpen ? '#0284c7' : undefined}
+              size="lg"
               onClick={onToggleDock}
               aria-expanded={dockOpen}
               aria-label={dockOpen ? 'Masquer le panneau Studio' : 'Ouvrir le panneau Studio'}
-              className={`spatial-panel h-11 px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center gap-2 phi-transition ${
-                dockOpen
-                  ? 'border-sky-400/40 text-sky-200'
-                  : 'text-white hover:border-sky-400/40'
-              }`}
+              icon={
+                <MorphIcon
+                  icon={dockOpen ? PanelRightClose : PanelRightOpen}
+                  size={15}
+                  reducedMotion="user"
+                />
+              }
+              className="aq-glisse-btn !h-11"
             >
-              <MorphIcon
-                icon={dockOpen ? PanelRightClose : PanelRightOpen}
-                size={15}
-                reducedMotion="user"
-              />
-              <span>Studio</span>
-              {analysis && (
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-400/20 text-emerald-300 font-mono text-[10px] tabular-nums">
-                  {analysis.risk.score}
-                </span>
-              )}
-            </button>
+              <span className="inline-flex items-center gap-1.5">
+                <span>Studio</span>
+                {activeAlertCount > 0 && (
+                  <span
+                    className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-mono text-[10px] font-bold tabular-nums"
+                    title={`${activeAlertCount} alerte(s) hydrique(s) active(s)`}
+                  >
+                    {activeAlertCount}
+                  </span>
+                )}
+                {analysis && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-white font-mono text-[10px] tabular-nums">
+                    {analysis.risk.score}
+                  </span>
+                )}
+              </span>
+            </Button>
           </div>
         </header>
 
-        {/* 2. DISMISSIBLE EMPTY-STATE CARD */}
+        {/* 2. DISMISSIBLE EMPTY-STATE CARD (Refractive Liquid Glass) */}
         {showWelcomeCard && !dockOpen && (
-          <div
-            className={`fixed left-3 z-20 spatial-panel phi-panel-transition phi-enter-up rounded-2xl p-4 max-w-[336px] space-y-phi-3 ${
+          <LiquidGlassSurface
+            cornerRadius={20}
+            bezelWidth={22}
+            displacementScale={30}
+            aberrationIntensity={1.8}
+            className={`fixed left-3 z-20 phi-panel-transition phi-enter-up max-w-[336px] ${
               basemap === 'google' ? 'bottom-[84px]' : 'bottom-16'
             }`}
+            contentClassName="p-4 space-y-phi-3"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -241,7 +289,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
                   <h2 className="text-xs font-bold text-white truncate">
                     Prêt pour l'analyse satellitaire
                   </h2>
-                  <p className="text-[11px] text-slate-400">État vide · Zéro donnée fictive</p>
+                  <p className="text-[11px] text-slate-300/80">État vide · Zéro donnée fictive</p>
                 </div>
               </div>
               <button
@@ -249,47 +297,47 @@ export const DesktopShell: React.FC<Props> = React.memo(
                 onClick={onDismissWelcomeCard}
                 aria-label="Fermer le message d'accueil"
                 title="Fermer"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 phi-transition shrink-0 -mr-1 -mt-1"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 phi-transition shrink-0 -mr-1 -mt-1"
               >
                 <MorphIcon icon={X} size={14} reducedMotion="user" />
               </button>
             </div>
-            <p className="text-[12px] text-slate-300 leading-relaxed">
+            <p className="text-[12px] text-slate-200/90 leading-relaxed">
               Cliquez n'importe quel point du globe pour lancer NASA POWER, WeatherNext et les indices Sentinel-2 en direct.
             </p>
             <div className="flex items-center gap-2">
-              <button
+              <Button
                 type="button"
+                variant="filled"
+                tint="#0284c7"
+                size="md"
+                loading={gpsBusy}
                 onClick={onGps}
-                disabled={gpsBusy}
-                className="flex-1 h-10 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 phi-transition"
+                icon={<MorphIcon icon={Crosshair} size={14} reducedMotion="user" />}
+                className="aq-glisse-btn flex-1 !h-9"
               >
-                <MorphIcon
-                  icon={gpsBusy ? Loader2 : Crosshair}
-                  size={14}
-                  className={gpsBusy ? 'animate-spin' : ''}
-                  reducedMotion="user"
-                />
-                <span>Ma Position</span>
-              </button>
-              <button
+                Ma Position
+              </Button>
+              <Button
                 type="button"
+                variant="glass"
+                size="md"
                 onClick={onOpenCatalogDock}
-                className="flex-1 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 font-medium text-xs inline-flex items-center justify-center gap-1.5 phi-transition"
+                icon={<MorphIcon icon={Database} size={14} className="text-sky-400" reducedMotion="user" />}
+                className="aq-glisse-btn flex-1 !h-9"
               >
-                <MorphIcon icon={Database} size={14} className="text-sky-400" reducedMotion="user" />
-                <span>280+ Indices</span>
-              </button>
+                280+ Indices
+              </Button>
             </div>
-          </div>
+          </LiquidGlassSurface>
         )}
 
-        {/* 3. FLOATING RIGHT STUDIO DOCK (smooth --motion-phi-curve glide) */}
+        {/* 3. FLOATING RIGHT STUDIO DOCK (Glisse Liquid Glass + iOS 26 TabBar) */}
         <aside
           aria-label="Panneau Studio AQUA-PULSE"
           aria-hidden={!dockOpen}
           data-dock-open={dockOpen ? 'true' : 'false'}
-          className={`fixed z-30 spatial-panel phi-panel-transition rounded-2xl flex flex-col overflow-hidden top-[68px] right-3 w-phi-dock xl:w-[412px] ${
+          className={`fixed z-30 phi-panel-transition top-[68px] right-3 w-phi-dock xl:w-[432px] ${
             basemap === 'google' ? 'bottom-7' : 'bottom-3'
           } ${
             dockOpen
@@ -297,71 +345,58 @@ export const DesktopShell: React.FC<Props> = React.memo(
               : 'translate-x-[calc(100%+20px)] opacity-0 pointer-events-none invisible'
           }`}
         >
-          <nav
-            aria-label="Sections du Studio"
-            className="p-phi-2 border-b border-white/[0.07] shrink-0"
+          <LiquidGlassSurface
+            cornerRadius={22}
+            bezelWidth={24}
+            displacementScale={32}
+            aberrationIntensity={1.6}
+            overflowVisible
+            className="w-full h-full"
+            contentClassName="flex flex-col overflow-visible"
           >
-            <div className="grid grid-cols-4 gap-phi-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.06]">
-              {STUDIO_TABS.map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    tabIndex={dockOpen ? 0 : -1}
-                    onClick={() => onChangeTab(tab.id)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`h-9 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold phi-transition min-w-0 px-0.5 ${
-                      isActive
-                        ? 'bg-white/[0.12] text-white shadow-sm ring-1 ring-white/10'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <MorphIcon
-                      icon={tab.icon}
-                      size={13}
-                      strokeWidth={isActive ? 2.3 : 1.8}
-                      className={isActive ? 'text-sky-400' : ''}
-                      reducedMotion="user"
-                    />
-                    <span className="truncate max-w-full">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-
-          {isLoading && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="mx-phi-3 mt-phi-3 px-phi-3 py-phi-2 rounded-xl bg-sky-500/10 border border-sky-400/30 flex items-center gap-phi-2 text-phi-caption shrink-0"
+            <nav
+              aria-label="Sections du Studio"
+              className="px-3 py-2.5 border-b border-white/[0.08] shrink-0 overflow-visible"
             >
-              <MorphIcon
-                icon={Loader2}
-                size={15}
-                className="text-sky-400 animate-spin shrink-0"
-                reducedMotion="user"
-              />
-              <div className="min-w-0">
-                <p className="font-semibold text-sky-200 truncate">
-                  Analyse satellitaire en cours...
-                </p>
-                <p className="text-phi-micro text-sky-300/75 truncate">
-                  NASA POWER (30j) · WeatherNext (7j) · GIBS
-                </p>
+              <div className="aq-cqi-host overflow-visible">
+                <TabBar
+                  className="aq-dock-tabbar"
+                  items={tabBarItems}
+                  value={activeTab}
+                  onValueChange={(val) => onChangeTab(val as StudioTab)}
+                  aria-label="Sections du Studio"
+                />
               </div>
-            </div>
-          )}
+            </nav>
 
-          <main
-            role="main"
-            className="flex-1 overflow-y-auto overflow-x-hidden scroller p-phi-3 space-y-phi-3 safe-pb"
-          >
-            {dockOpen ? studioContent : null}
-          </main>
+            {isLoading && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mx-phi-3 mt-phi-3 px-phi-3 py-phi-2 rounded-xl bg-sky-500/12 border border-sky-400/30 flex items-center gap-phi-2 text-phi-caption shrink-0"
+              >
+                <Spinner size="sm" className="text-sky-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="font-semibold text-sky-100 truncate">
+                    Analyse satellitaire en cours...
+                  </p>
+                  <p className="text-phi-micro text-sky-300/80 truncate">
+                    NASA POWER (30j) · WeatherNext (7j) · GIBS
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <main
+              role="main"
+              className="flex-1 overflow-y-auto overflow-x-hidden rounded-b-[22px] scroller p-phi-3 space-y-phi-3 safe-pb"
+            >
+              {dockOpen ? studioContent : null}
+            </main>
+          </LiquidGlassSurface>
         </aside>
       </>
     );
   }
 );
+

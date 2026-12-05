@@ -15,7 +15,10 @@ import {
   Minus,
   Bookmark,
   Trash2,
+  BellRing,
+  ChevronDown,
 } from 'lucide';
+import { isMissingMetricValue } from '../utils/mobileFormatting';
 import {
   AnalysisResponse,
   HydricRisk,
@@ -45,6 +48,9 @@ const RiskHeroCard = React.memo<{
   isSignedIn: boolean;
   onSaveAnalysis?: () => Promise<void>;
   onRequireSignIn?: () => Promise<void>;
+  onOpenTimeSeries?: () => void;
+  onOpenAlerts?: () => void;
+  isPhone?: boolean;
 }>(({
   data,
   activeSpectralIndex,
@@ -56,6 +62,9 @@ const RiskHeroCard = React.memo<{
   isSignedIn,
   onSaveAnalysis,
   onRequireSignIn,
+  onOpenTimeSeries,
+  onOpenAlerts,
+  isPhone = false,
 }) => {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportedJustNow, setExportedJustNow] = useState(false);
@@ -108,9 +117,9 @@ const RiskHeroCard = React.memo<{
   ]);
 
   return (
-    <div className="spatial-card rounded-2xl p-4 space-y-3">
-      <div className="flex items-center gap-4">
-        <div className="relative w-20 h-20 shrink-0">
+    <div className={`spatial-card rounded-2xl ${isPhone ? 'p-3.5 space-y-2.5' : 'p-4 space-y-3'}`}>
+      <div className={`flex items-center ${isPhone ? 'gap-3' : 'gap-4'}`}>
+        <div className={`relative shrink-0 ${isPhone ? 'w-16 h-16' : 'w-20 h-20'}`}>
           <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90" aria-hidden="true">
             <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="8" />
             <circle
@@ -127,7 +136,9 @@ const RiskHeroCard = React.memo<{
             />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-xl font-bold text-white tabular-nums leading-none">{risk.score}</span>
+            <span className={`${isPhone ? 'text-lg' : 'text-xl'} font-bold text-white tabular-nums leading-none`}>
+              {risk.score}
+            </span>
             <span className="text-[9px] font-mono text-slate-400 mt-0.5">/ 100</span>
           </div>
         </div>
@@ -136,77 +147,206 @@ const RiskHeroCard = React.memo<{
           <span className={`inline-flex items-center text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${riskConfig.badge}`}>
             {risk.label}
           </span>
-          <h2 id="telemetry-heading" className="text-sm font-bold text-white truncate">
+          <h2 id="telemetry-heading" className="text-sm font-bold text-white leading-snug line-clamp-2">
             {location.name}
           </h2>
-          <p className="text-[11px] font-mono text-slate-400 flex items-center gap-1">
+          <p className="text-[11px] font-mono text-slate-400 flex items-center gap-1 min-w-0">
             <MorphIcon icon={MapPin} size={11} className="text-sky-400 shrink-0" reducedMotion="user" />
-            <span className="truncate">
-              {location.latitude.toFixed(4)}°, {location.longitude.toFixed(4)}° · {weathernext.elevation_m ?? '—'}m
+            <span className="truncate tabular-nums">
+              {location.latitude.toFixed(3)}°, {location.longitude.toFixed(3)}° ·{' '}
+              {weathernext.elevation_m !== null && weathernext.elevation_m !== undefined
+                ? `${Math.round(weathernext.elevation_m)} m`
+                : 'Alt. N/A'}
             </span>
           </p>
         </div>
       </div>
 
-      {/* Actions: Export PDF Summary + Save to Firestore */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleExportPdf}
-          disabled={exportingPdf}
-          aria-label="Exporter Rapport PDF complet avec analyses, indices spectraux actifs et graphiques de tendance"
-          className={`flex-1 h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all disabled:opacity-50 whitespace-nowrap ${
-            exportedJustNow
-              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-              : 'bg-sky-400/15 hover:bg-sky-400/25 text-sky-200 border-sky-400/35 hover:border-sky-400/60'
-          }`}
-        >
-          <MorphIcon
-            icon={exportedJustNow ? Check : FileDown}
-            size={14}
-            strokeWidth={2.2}
-            reducedMotion="user"
-          />
-          <span>{exportedJustNow ? 'Rapport PDF prêt' : 'Exporter Rapport PDF'}</span>
-        </button>
+      {/* Clear score reading guide on mobile */}
+      {isPhone && (
+        <p className="text-[11px] text-slate-300 bg-[#050811]/70 border border-white/[0.06] rounded-xl px-2.5 py-1.5 leading-snug">
+          <span className="font-semibold text-sky-300">Lecture du score :</span> 0 = équilibre
+          hydrique favorable · 100 = stress sévère.
+        </p>
+      )}
 
-        <button
-          type="button"
-          disabled={savingZone}
-          onClick={async () => {
-            if (!isSignedIn) {
-              await onRequireSignIn?.();
-              return;
-            }
-            setSavingZone(true);
-            try {
-              await onSaveAnalysis?.();
-              setSavedJustNow(true);
-              setTimeout(() => setSavedJustNow(false), 2200);
-            } finally {
-              setSavingZone(false);
-            }
-          }}
-          aria-label={
-            isSignedIn
-              ? 'Sauvegarder cette analyse dans votre espace'
-              : 'Se connecter avec Google pour sauvegarder cette analyse'
-          }
-          className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all disabled:opacity-50 ${
-            savedJustNow
-              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-              : 'bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border-white/10'
-          }`}
+      {/* Actions: Compact Single 4-Button Quick-Action Bar on Mobile; Full 2-Row Bar on Desktop */}
+      {isPhone ? (
+        <div
+          className="grid grid-cols-4 gap-1.5"
+          data-testid="mobile-telemetry-quick-actions"
         >
-          <MorphIcon
-            icon={savedJustNow ? Check : Bookmark}
-            size={14}
-            strokeWidth={2.1}
-            reducedMotion="user"
-          />
-          <span>{savedJustNow ? 'Sauvegardé' : 'Sauvegarder'}</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={exportingPdf}
+            aria-label="Exporter Rapport PDF complet avec analyses, indices spectraux actifs et graphiques de tendance"
+            className={`h-9 px-1.5 rounded-xl text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 border transition-all disabled:opacity-50 whitespace-nowrap ${
+              exportedJustNow
+                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                : 'bg-sky-400/15 active:bg-sky-400/25 text-sky-200 border-sky-400/40'
+            }`}
+          >
+            <MorphIcon
+              icon={exportedJustNow ? Check : FileDown}
+              size={13}
+              strokeWidth={2.2}
+              className="shrink-0"
+              reducedMotion="user"
+            />
+            <span>{exportedJustNow ? 'Prêt' : 'PDF'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={savingZone}
+            onClick={async () => {
+              if (!isSignedIn) {
+                await onRequireSignIn?.();
+                return;
+              }
+              setSavingZone(true);
+              try {
+                await onSaveAnalysis?.();
+                setSavedJustNow(true);
+                setTimeout(() => setSavedJustNow(false), 2200);
+              } finally {
+                setSavingZone(false);
+              }
+            }}
+            aria-label={
+              isSignedIn
+                ? 'Sauvegarder cette analyse dans votre espace'
+                : 'Se connecter avec Google pour sauvegarder cette analyse'
+            }
+            className={`h-9 px-1.5 rounded-xl text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 border transition-all disabled:opacity-50 whitespace-nowrap ${
+              savedJustNow
+                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                : 'bg-white/[0.05] active:bg-white/[0.12] text-slate-200 border-white/10'
+            }`}
+          >
+            <MorphIcon
+              icon={savedJustNow ? Check : Bookmark}
+              size={13}
+              strokeWidth={2.1}
+              className="shrink-0"
+              reducedMotion="user"
+            />
+            <span>{savedJustNow ? 'OK' : 'Sauver'}</span>
+          </button>
+
+          {onOpenTimeSeries && (
+            <button
+              type="button"
+              onClick={onOpenTimeSeries}
+              aria-label="Ouvrir les séries multi-dates"
+              className="h-9 px-1.5 rounded-xl bg-white/[0.05] active:bg-sky-400/15 border border-white/10 text-[10.5px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+            >
+              <MorphIcon icon={TrendingUp} size={13} className="text-sky-400 shrink-0" reducedMotion="user" />
+              <span>Séries</span>
+            </button>
+          )}
+
+          {onOpenAlerts && (
+            <button
+              type="button"
+              onClick={onOpenAlerts}
+              aria-label="Créer une alerte hydrique"
+              className="h-9 px-1.5 rounded-xl bg-white/[0.05] active:bg-amber-400/15 border border-white/10 text-[10.5px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+            >
+              <MorphIcon icon={BellRing} size={13} className="text-amber-400 shrink-0" reducedMotion="user" />
+              <span>Alerte</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={exportingPdf}
+              aria-label="Exporter Rapport PDF complet avec analyses, indices spectraux actifs et graphiques de tendance"
+              className={`flex-1 h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all disabled:opacity-50 whitespace-nowrap ${
+                exportedJustNow
+                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                  : 'bg-sky-400/15 hover:bg-sky-400/25 text-sky-200 border-sky-400/35 hover:border-sky-400/60'
+              }`}
+            >
+              <MorphIcon
+                icon={exportedJustNow ? Check : FileDown}
+                size={14}
+                strokeWidth={2.2}
+                reducedMotion="user"
+              />
+              <span>{exportedJustNow ? 'Rapport PDF prêt' : 'Exporter Rapport PDF'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={savingZone}
+              onClick={async () => {
+                if (!isSignedIn) {
+                  await onRequireSignIn?.();
+                  return;
+                }
+                setSavingZone(true);
+                try {
+                  await onSaveAnalysis?.();
+                  setSavedJustNow(true);
+                  setTimeout(() => setSavedJustNow(false), 2200);
+                } finally {
+                  setSavingZone(false);
+                }
+              }}
+              aria-label={
+                isSignedIn
+                  ? 'Sauvegarder cette analyse dans votre espace'
+                  : 'Se connecter avec Google pour sauvegarder cette analyse'
+              }
+              className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all disabled:opacity-50 ${
+                savedJustNow
+                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                  : 'bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border-white/10'
+              }`}
+            >
+              <MorphIcon
+                icon={savedJustNow ? Check : Bookmark}
+                size={14}
+                strokeWidth={2.1}
+                reducedMotion="user"
+              />
+              <span>{savedJustNow ? 'Sauvegardé' : 'Sauvegarder'}</span>
+            </button>
+          </div>
+
+          {/* Quick Deep-Links to Veille: Multi-Date Series & Threshold Alerts */}
+          {(onOpenTimeSeries || onOpenAlerts) && (
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              {onOpenTimeSeries && (
+                <button
+                  type="button"
+                  onClick={onOpenTimeSeries}
+                  className="h-8 px-2.5 rounded-xl bg-white/[0.04] hover:bg-sky-400/15 border border-white/10 hover:border-sky-400/35 text-[11px] font-semibold text-slate-200 hover:text-sky-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <MorphIcon icon={TrendingUp} size={12} className="text-sky-400 shrink-0" reducedMotion="user" />
+                  <span className="truncate">Séries multi-dates</span>
+                </button>
+              )}
+              {onOpenAlerts && (
+                <button
+                  type="button"
+                  onClick={onOpenAlerts}
+                  className="h-8 px-2.5 rounded-xl bg-white/[0.04] hover:bg-amber-400/15 border border-white/10 hover:border-amber-400/35 text-[11px] font-semibold text-slate-200 hover:text-amber-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <MorphIcon icon={BellRing} size={12} className="text-amber-400 shrink-0" reducedMotion="user" />
+                  <span className="truncate">Créer une alerte</span>
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 });
@@ -214,7 +354,8 @@ const RiskHeroCard = React.memo<{
 const HydricKpiGrid = React.memo<{
   nasaPower: NasaPowerData;
   weathernext: WeatherNextData;
-}>(({ nasaPower, weathernext }) => {
+  isPhone?: boolean;
+}>(({ nasaPower, weathernext, isPhone = false }) => {
   const formatted = useMemo(() => {
     const ns = nasaPower.summary;
     const ws = weathernext.summary;
@@ -224,61 +365,77 @@ const HydricKpiGrid = React.memo<{
       precip7d: ws.total_precip_7d_mm,
       et07d: ws.total_et0_7d_mm,
       rootPct: ns.latest_soil_wetness_root !== null ? `${Math.round(ns.latest_soil_wetness_root * 100)}%` : 'N/A',
-      topPct: ns.mean_soil_wetness_top !== null ? `${Math.round(ns.mean_soil_wetness_top * 100)}%` : '—',
-      maxTemp7d: ws.max_temp_7d_c ?? '—',
-      peakTemp30d: ns.peak_temp_max_c ?? '—',
+      topPct: ns.mean_soil_wetness_top !== null ? `${Math.round(ns.mean_soil_wetness_top * 100)}%` : 'N/A',
+      maxTemp7d: ws.max_temp_7d_c !== null && ws.max_temp_7d_c !== undefined ? String(ws.max_temp_7d_c) : null,
+      peakTemp30d: ns.peak_temp_max_c !== null && ns.peak_temp_max_c !== undefined ? `${ns.peak_temp_max_c} °C` : 'N/A',
       precip30d: ns.total_precip_30d_mm,
-      maxWind7d: ws.max_wind_7d_kmh ?? '—',
+      maxWind7d: ws.max_wind_7d_kmh !== null && ws.max_wind_7d_kmh !== undefined ? `${ws.max_wind_7d_kmh} km/h` : 'N/A',
     };
   }, [nasaPower.summary, weathernext.summary]);
 
   return (
-    <div className="grid grid-cols-2 gap-2.5">
-      <div className="spatial-card rounded-xl p-3 space-y-1">
+    <div className="grid grid-cols-2 gap-2.5" data-testid="hydric-kpi-grid">
+      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
         <div className="flex items-center gap-1.5 text-sky-400 text-[11px] font-medium">
-          <MorphIcon icon={Droplets} size={13} reducedMotion="user" />
-          <span>Bilan Eau 7j</span>
+          <MorphIcon icon={Droplets} size={13} className="shrink-0" reducedMotion="user" />
+          <span className="truncate">Bilan Eau 7j</span>
         </div>
         <p className="text-lg font-bold text-white tabular-nums tracking-tight">
           {formatted.netBalanceSign}
           {formatted.netBalance} <span className="text-xs font-normal text-slate-400">mm</span>
         </p>
-        <p className="text-[10px] text-slate-400 font-mono">
+        <p className="text-[10px] text-slate-400 font-mono truncate">
           Pluie {formatted.precip7d} − ET0 {formatted.et07d}
         </p>
       </div>
 
-      <div className="spatial-card rounded-xl p-3 space-y-1">
+      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
         <div className="flex items-center gap-1.5 text-emerald-400 text-[11px] font-medium">
-          <MorphIcon icon={Activity} size={13} reducedMotion="user" />
-          <span>Sol Racinaire</span>
+          <MorphIcon icon={Activity} size={13} className="shrink-0" reducedMotion="user" />
+          <span className="truncate">Sol Racinaire</span>
         </div>
-        <p className="text-lg font-bold text-white tabular-nums tracking-tight">{formatted.rootPct}</p>
-        <p className="text-[10px] text-slate-400 font-mono">SMAP Surf. {formatted.topPct}</p>
+        {isPhone && formatted.rootPct === 'N/A' ? (
+          <div className="pt-0.5">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/10 text-xs font-mono font-semibold text-slate-300">
+              N/A
+            </span>
+          </div>
+        ) : (
+          <p className="text-lg font-bold text-white tabular-nums tracking-tight">{formatted.rootPct}</p>
+        )}
+        <p className="text-[10px] text-slate-400 font-mono truncate">SMAP Surf. {formatted.topPct}</p>
       </div>
 
-      <div className="spatial-card rounded-xl p-3 space-y-1">
+      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
         <div className="flex items-center gap-1.5 text-amber-400 text-[11px] font-medium">
-          <MorphIcon icon={Flame} size={13} reducedMotion="user" />
-          <span>Pic Thermique</span>
+          <MorphIcon icon={Flame} size={13} className="shrink-0" reducedMotion="user" />
+          <span className="truncate">Pic Thermique</span>
         </div>
-        <p className="text-lg font-bold text-white tabular-nums tracking-tight">
-          {formatted.maxTemp7d} <span className="text-xs font-normal text-slate-400">°C</span>
-        </p>
-        <p className="text-[10px] text-slate-400 font-mono">Max 30j : {formatted.peakTemp30d} °C</p>
+        {formatted.maxTemp7d !== null ? (
+          <p className="text-lg font-bold text-white tabular-nums tracking-tight">
+            {formatted.maxTemp7d} <span className="text-xs font-normal text-slate-400">°C</span>
+          </p>
+        ) : (
+          <div className="pt-0.5">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/10 text-xs font-mono font-semibold text-slate-300">
+              N/A
+            </span>
+          </div>
+        )}
+        <p className="text-[10px] text-slate-400 font-mono truncate">Max 30j : {formatted.peakTemp30d}</p>
       </div>
 
-      <div className="spatial-card rounded-xl p-3 space-y-1">
+      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
         <div className="flex items-center gap-1.5 text-indigo-300 text-[11px] font-medium">
-          <MorphIcon icon={CloudRain} size={13} reducedMotion="user" />
-          <span>Pluie 30j</span>
+          <MorphIcon icon={CloudRain} size={13} className="shrink-0" reducedMotion="user" />
+          <span className="truncate">Pluie 30j</span>
         </div>
         <p className="text-lg font-bold text-white tabular-nums tracking-tight">
           {formatted.precip30d} <span className="text-xs font-normal text-slate-400">mm</span>
         </p>
-        <p className="text-[10px] text-slate-400 font-mono flex items-center gap-1">
-          <MorphIcon icon={Wind} size={10} reducedMotion="user" />
-          Vent {formatted.maxWind7d} km/h
+        <p className="text-[10px] text-slate-400 font-mono flex items-center gap-1 truncate">
+          <MorphIcon icon={Wind} size={10} className="shrink-0" reducedMotion="user" />
+          <span className="truncate">Vent {formatted.maxWind7d}</span>
         </p>
       </div>
     </div>
@@ -600,28 +757,39 @@ const SmapHistoryChart = React.memo<{
 
 const RiskBreakdownCard = React.memo<{
   factors: HydricRisk['factors'];
-}>(({ factors }) => {
+  isPhone?: boolean;
+}>(({ factors, isPhone = false }) => {
   const rows = useMemo(
     () =>
       factors.map((f) => ({
         ...f,
         pct: Math.min(100, Math.round((f.contribution / f.max) * 100)),
+        missing: isMissingMetricValue(f.value),
       })),
     [factors]
   );
 
   return (
-    <div className="spatial-card rounded-2xl p-3.5 space-y-3">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        Décomposition du Risque Hydrique
-      </h3>
+    <div className={isPhone ? 'space-y-2.5' : 'spatial-card rounded-2xl p-3.5 space-y-3'}>
+      {!isPhone && (
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Décomposition du Risque Hydrique
+        </h3>
+      )}
       <div className="space-y-2.5">
         {rows.map((f) => (
           <div key={f.name} className="space-y-1">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-slate-300">{f.name}</span>
-              <span className="font-mono text-white font-medium">
-                {f.value} <span className="text-slate-500">({f.contribution}/{f.max})</span>
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-300 truncate">{f.name}</span>
+              <span className="font-mono text-white font-medium shrink-0 inline-flex items-center gap-1">
+                {f.missing && isPhone ? (
+                  <span className="px-1.5 py-0.5 rounded bg-white/[0.07] border border-white/10 text-[10px] text-slate-300">
+                    N/A
+                  </span>
+                ) : (
+                  <span>{f.value}</span>
+                )}
+                <span className="text-slate-500">({f.contribution}/{f.max})</span>
               </span>
             </div>
             <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
@@ -639,24 +807,27 @@ const RiskBreakdownCard = React.memo<{
 
 const WeatherNextForecastCard = React.memo<{
   series: WeatherNextData['series'];
-}>(({ series }) => (
-  <div className="spatial-card rounded-2xl p-3.5 space-y-2">
-    <div className="flex items-center justify-between">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-        Prévisions WeatherNext (7j)
-      </h3>
-      <span className="text-[10px] font-mono text-slate-500">Pluie · Bilan</span>
-    </div>
+  isPhone?: boolean;
+}>(({ series, isPhone = false }) => (
+  <div className={isPhone ? 'space-y-2' : 'spatial-card rounded-2xl p-3.5 space-y-2'}>
+    {!isPhone && (
+      <div className="flex items-center justify-between">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
+          Prévisions WeatherNext (7j)
+        </h3>
+        <span className="text-[10px] font-mono text-slate-500">Pluie · Bilan</span>
+      </div>
+    )}
     <div className="divide-y divide-white/[0.05]">
       {series.map((d) => (
-        <div key={d.date} className="flex items-center justify-between text-[11px] py-2">
-          <span className="font-mono text-slate-400 w-12">{d.date.slice(5)}</span>
+        <div key={d.date} className="flex items-center justify-between text-[11px] py-2 gap-1">
+          <span className="font-mono text-slate-400 w-11 shrink-0">{d.date.slice(5)}</span>
           <span className="text-slate-400 tabular-nums">
-            {d.temp_min_c ?? '—'}° / <strong className="text-white font-semibold">{d.temp_max_c ?? '—'}°</strong>
+            {d.temp_min_c ?? 'N/A'}° / <strong className="text-white font-semibold">{d.temp_max_c ?? 'N/A'}°</strong>
           </span>
-          <span className="text-sky-300 font-mono w-14 text-right">{d.precip_mm} mm</span>
+          <span className="text-sky-300 font-mono w-14 text-right tabular-nums">{d.precip_mm} mm</span>
           <span
-            className={`font-mono font-semibold w-16 text-right ${
+            className={`font-mono font-semibold w-16 text-right tabular-nums ${
               d.water_balance_mm < -3 ? 'text-rose-400' : 'text-emerald-400'
             }`}
           >
@@ -668,6 +839,41 @@ const WeatherNextForecastCard = React.memo<{
     </div>
   </div>
 ));
+
+const MobileTelemetryAccordion: React.FC<{
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}> = ({ title, subtitle, badge, defaultOpen = false, children }) => (
+  <details
+    open={defaultOpen}
+    className="spatial-card rounded-2xl overflow-hidden group"
+    data-testid="mobile-telemetry-accordion"
+  >
+    <summary className="min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer select-none list-none">
+      <div className="min-w-0 flex-1">
+        <span className="text-xs font-semibold text-white block truncate">{title}</span>
+        {subtitle && <span className="text-[10.5px] text-slate-400 block truncate">{subtitle}</span>}
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        {badge && (
+          <span className="text-[10.5px] font-mono text-sky-300 px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] tabular-nums">
+            {badge}
+          </span>
+        )}
+        <MorphIcon
+          icon={ChevronDown}
+          size={15}
+          className="text-slate-400 phi-transition group-open:rotate-180"
+          reducedMotion="user"
+        />
+      </div>
+    </summary>
+    <div className="px-3 pb-3 pt-2 border-t border-white/[0.07] bg-[#050811]/60">{children}</div>
+  </details>
+);
 
 const SavedZonesCard = React.memo<{
   items: SavedAnalysisDoc[];
@@ -731,6 +937,9 @@ interface Props {
   onRequireSignIn?: () => Promise<void>;
   onSelectSavedZone: (lat: number, lon: number, name?: string) => void;
   onDeleteSavedZone: (id: string) => void;
+  onOpenTimeSeries?: () => void;
+  onOpenAlerts?: () => void;
+  isPhone?: boolean;
 }
 
 export const TelemetryView: React.FC<Props> = React.memo(
@@ -750,6 +959,9 @@ export const TelemetryView: React.FC<Props> = React.memo(
     onRequireSignIn,
     onSelectSavedZone,
     onDeleteSavedZone,
+    onOpenTimeSeries,
+    onOpenAlerts,
+    isPhone = false,
   }) => {
     if (!data) {
       return (
@@ -776,8 +988,16 @@ export const TelemetryView: React.FC<Props> = React.memo(
       );
     }
 
+    const activeIdxName = activeSpectralIndex || data.location.spectral_index || 'NDWI';
+    const rootPctBadge =
+      data.nasa_power.summary.latest_soil_wetness_root !== null
+        ? `${Math.round(data.nasa_power.summary.latest_soil_wetness_root * 100)}%`
+        : 'N/A';
+    const net7d = data.weathernext.summary.net_water_balance_7d_mm;
+    const net7dBadge = `${net7d > 0 ? '+' : ''}${net7d} mm`;
+
     return (
-      <section aria-labelledby="telemetry-heading" className="space-y-3.5">
+      <section aria-labelledby="telemetry-heading" className={isPhone ? 'space-y-2.5' : 'space-y-3.5'}>
         <RiskHeroCard
           data={data}
           activeSpectralIndex={activeSpectralIndex}
@@ -789,31 +1009,94 @@ export const TelemetryView: React.FC<Props> = React.memo(
           isSignedIn={isSignedIn}
           onSaveAnalysis={onSaveAnalysis}
           onRequireSignIn={onRequireSignIn}
+          onOpenTimeSeries={onOpenTimeSeries}
+          onOpenAlerts={onOpenAlerts}
+          isPhone={isPhone}
         />
-        <WeatherAlertsCard weathernext={data.weathernext} />
-        <HydricKpiGrid nasaPower={data.nasa_power} weathernext={data.weathernext} />
-        <React.Suspense
-          fallback={
-            <div className="spatial-card rounded-2xl p-4 h-[250px] flex items-center justify-center text-xs text-slate-400">
-              Chargement du graphique spectral...
-            </div>
-          }
-        >
-          <SpectralHistoryChart
-            nasaPower={data.nasa_power}
-            activeSpectralIndex={activeSpectralIndex || data.location.spectral_index || 'NDWI'}
-            threshold={data.location.threshold}
-            onSelectSpectralIndex={onSelectSpectralIndex}
-          />
-        </React.Suspense>
-        <SmapHistoryChart nasaPower={data.nasa_power} />
-        <RiskBreakdownCard factors={data.risk.factors} />
-        <WeatherNextForecastCard series={data.weathernext.series} />
-        <EarthScienceCards
-          profile={data.earth_science}
-          elevationM={data.weathernext.elevation_m}
-          loading={earthScienceLoading}
-        />
+        <WeatherAlertsCard weathernext={data.weathernext} isPhone={isPhone} />
+        <HydricKpiGrid nasaPower={data.nasa_power} weathernext={data.weathernext} isPhone={isPhone} />
+
+        {isPhone ? (
+          <div className="space-y-2.5 pt-0.5">
+            <MobileTelemetryAccordion
+              title={`Tendance ${activeIdxName} (30j)`}
+              subtitle="Évolution spectrale · proxy NASA POWER"
+              badge={activeIdxName}
+            >
+              <React.Suspense
+                fallback={
+                  <div className="h-[180px] flex items-center justify-center text-xs text-slate-400">
+                    Chargement du graphique spectral...
+                  </div>
+                }
+              >
+                <SpectralHistoryChart
+                  nasaPower={data.nasa_power}
+                  activeSpectralIndex={activeIdxName}
+                  threshold={data.location.threshold}
+                  onSelectSpectralIndex={onSelectSpectralIndex}
+                />
+              </React.Suspense>
+            </MobileTelemetryAccordion>
+
+            <MobileTelemetryAccordion
+              title="Historique Sol SMAP (30j)"
+              subtitle="Humidité surface & racinaire · NASA"
+              badge={rootPctBadge}
+            >
+              <SmapHistoryChart nasaPower={data.nasa_power} />
+            </MobileTelemetryAccordion>
+
+            <MobileTelemetryAccordion
+              title="Décomposition du risque"
+              subtitle="Pondération des facteurs hydriques"
+              badge={`${data.risk.score}/100`}
+            >
+              <RiskBreakdownCard factors={data.risk.factors} isPhone />
+            </MobileTelemetryAccordion>
+
+            <MobileTelemetryAccordion
+              title="Prévisions WeatherNext (7j)"
+              subtitle="Températures, pluie & bilan quotidien"
+              badge={net7dBadge}
+            >
+              <WeatherNextForecastCard series={data.weathernext.series} isPhone />
+            </MobileTelemetryAccordion>
+
+            <EarthScienceCards
+              profile={data.earth_science}
+              elevationM={data.weathernext.elevation_m}
+              loading={earthScienceLoading}
+              isPhone
+            />
+          </div>
+        ) : (
+          <>
+            <React.Suspense
+              fallback={
+                <div className="spatial-card rounded-2xl p-4 h-[250px] flex items-center justify-center text-xs text-slate-400">
+                  Chargement du graphique spectral...
+                </div>
+              }
+            >
+              <SpectralHistoryChart
+                nasaPower={data.nasa_power}
+                activeSpectralIndex={activeIdxName}
+                threshold={data.location.threshold}
+                onSelectSpectralIndex={onSelectSpectralIndex}
+              />
+            </React.Suspense>
+            <SmapHistoryChart nasaPower={data.nasa_power} />
+            <RiskBreakdownCard factors={data.risk.factors} />
+            <WeatherNextForecastCard series={data.weathernext.series} />
+            <EarthScienceCards
+              profile={data.earth_science}
+              elevationM={data.weathernext.elevation_m}
+              loading={earthScienceLoading}
+            />
+          </>
+        )}
+
         <SavedZonesCard
           items={savedAnalyses}
           onSelect={onSelectSavedZone}

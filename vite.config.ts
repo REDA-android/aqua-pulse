@@ -23,6 +23,7 @@ export default defineConfig({
       'firebase/firestore',
       'recharts',
     ],
+    exclude: ['maplibre-gl'],
   },
   build: {
     outDir: path.resolve(__dirname, 'frontend/dist'),

@@ -23,7 +23,7 @@ function round1(val: number): number {
 export function computeHydricRisk(
   nasa: NasaPowerData,
   weather: WeatherNextData,
-  alphaearth: AlphaEarthData
+  alphaearth?: AlphaEarthData | null
 ): HydricRisk {
   const nasaSum = nasa.summary;
   const wxSum = weather.summary;
@@ -52,7 +52,7 @@ export function computeHydricRisk(
   }
 
   // 4. AlphaEarth 64D cosine drift bonus when live GEE is active
-  const drift = alphaearth.mean_cosine_drift;
+  const drift = alphaearth?.mean_cosine_drift ?? null;
   let driftBonus = 0.0;
   if (drift !== null && drift !== undefined) {
     driftBonus = Math.min(15.0, (Number(drift) / 0.25) * 15.0);

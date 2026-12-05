@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import {
   Crosshair,
@@ -12,6 +13,7 @@ import {
   computeLandscapeSplit,
   LandscapeSplitMode,
 } from '../../utils/viewportLayout';
+import { LiquidGlassSurface } from '../LiquidGlassSurface';
 import { MobileLandscapePanel } from '../MobileLandscapePanel';
 
 interface Props {
@@ -35,11 +37,12 @@ interface Props {
   onReset: () => void;
   headerMorphIcon: any;
   studioContent: React.ReactNode;
+  activeAlertCount?: number;
 }
 
 /**
  * Independent Tablet UI Shell (768px..1179px portrait/landscape & large phablets in landscape).
- * Features a dedicated Golden Ratio 61.8% / 38.2% split workspace with instant invert & collapse.
+ * Features a dedicated Golden Ratio 61.8% / 38.2% split workspace styled with Glisse Liquid Glass.
  */
 export const TabletShell: React.FC<Props> = React.memo(
   ({
@@ -63,6 +66,7 @@ export const TabletShell: React.FC<Props> = React.memo(
     onReset,
     headerMorphIcon,
     studioContent,
+    activeAlertCount = 0,
   }) => {
     const split = computeLandscapeSplit(splitMode);
 
@@ -77,64 +81,73 @@ export const TabletShell: React.FC<Props> = React.memo(
           }`}
         >
           <div className="relative flex-1 min-w-0 pointer-events-auto">
-            <form
-              onSubmit={onSubmitSearch}
-              role="search"
-              aria-label="Rechercher un lieu sur Terre"
-              className="spatial-panel h-11 rounded-2xl flex items-center pl-2.5 pr-1.5 gap-2 focus-within:border-sky-400/50 phi-transition"
+            <LiquidGlassSurface
+              cornerRadius={18}
+              bezelWidth={16}
+              displacementScale={26}
+              aberrationIntensity={1.6}
+              className="h-11"
+              contentClassName="flex items-center"
             >
-              <div
-                className="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-sm shrink-0"
-                title="AQUA-PULSE Tablette"
+              <form
+                onSubmit={onSubmitSearch}
+                role="search"
+                aria-label="Rechercher un lieu sur Terre"
+                className="w-full h-full flex items-center pl-2.5 pr-1.5 gap-2"
               >
-                <MorphIcon
-                  icon={searching || isLoading ? Loader2 : headerMorphIcon}
-                  size={14}
-                  strokeWidth={2.5}
-                  className={searching || isLoading ? 'animate-spin' : ''}
-                  reducedMotion="user"
+                <div
+                  className="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-sm shrink-0"
+                  title="AQUA-PULSE Tablette"
+                >
+                  <MorphIcon
+                    icon={searching || isLoading ? Loader2 : headerMorphIcon}
+                    size={14}
+                    strokeWidth={2.5}
+                    className={searching || isLoading ? 'animate-spin' : ''}
+                    reducedMotion="user"
+                  />
+                </div>
+                <input
+                  id="place-search-input"
+                  name="place_query"
+                  type="search"
+                  value={query}
+                  onChange={(e) => onChangeQuery(e.target.value)}
+                  placeholder="Rechercher un barrage, lac, région..."
+                  aria-label="Nom du lieu à analyser"
+                  className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none min-w-0"
                 />
-              </div>
-              <input
-                id="place-search-input"
-                name="place_query"
-                type="search"
-                value={query}
-                onChange={(e) => onChangeQuery(e.target.value)}
-                placeholder="Rechercher un barrage, lac, région..."
-                aria-label="Nom du lieu à analyser"
-                className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none min-w-0"
-              />
-              <button
-                type="button"
-                onClick={onGps}
-                disabled={gpsBusy || isLoading}
-                title="Ma Position GPS"
-                aria-label="Utiliser ma position GPS actuelle"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-emerald-400 hover:bg-emerald-400/15 shrink-0 disabled:opacity-40"
-              >
-                <MorphIcon
-                  icon={gpsBusy ? Loader2 : Crosshair}
-                  size={15}
-                  className={gpsBusy ? 'animate-spin' : ''}
-                  reducedMotion="user"
-                />
-              </button>
-              <button
-                type="button"
-                onClick={onPickFolder}
-                disabled={isLoading}
-                title="Charger un dossier local GeoJSON"
-                aria-label="Charger un dossier local GeoJSON"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-sky-400 hover:bg-sky-400/15 shrink-0 disabled:opacity-40"
-              >
-                <MorphIcon
-                  icon={isNativeFsSupported ? FolderOpen : UploadCloud}
-                  size={15}
-                  reducedMotion="user"
-                />
-              </button>
-            </form>
+                <button
+                  type="button"
+                  onClick={onGps}
+                  disabled={gpsBusy || isLoading}
+                  title="Ma Position GPS"
+                  aria-label="Utiliser ma position GPS actuelle"
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-emerald-400 hover:bg-emerald-400/15 shrink-0 disabled:opacity-40"
+                >
+                  <MorphIcon
+                    icon={gpsBusy ? Loader2 : Crosshair}
+                    size={15}
+                    className={gpsBusy ? 'animate-spin' : ''}
+                    reducedMotion="user"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={onPickFolder}
+                  disabled={isLoading}
+                  title="Charger un dossier local GeoJSON"
+                  aria-label="Charger un dossier local GeoJSON"
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-sky-400 hover:bg-sky-400/15 shrink-0 disabled:opacity-40"
+                >
+                  <MorphIcon
+                    icon={isNativeFsSupported ? FolderOpen : UploadCloud}
+                    size={15}
+                    reducedMotion="user"
+                  />
+                </button>
+              </form>
+            </LiquidGlassSurface>
             {searchDropdowns}
           </div>
 
@@ -142,15 +155,24 @@ export const TabletShell: React.FC<Props> = React.memo(
             {authButton}
 
             {splitMode === 'map-only' && (
-              <button
+              <Button
                 type="button"
+                variant="glass"
+                size="lg"
                 onClick={() => onChangeSplitMode('map-major')}
                 aria-label="Ouvrir le panneau Studio"
-                className="spatial-panel h-11 px-3 rounded-2xl text-xs font-semibold text-white hover:border-sky-400/40 inline-flex items-center gap-1.5 phi-transition"
+                icon={<MorphIcon icon={PanelRightOpen} size={15} reducedMotion="user" />}
+                className="aq-glisse-btn !h-11"
               >
-                <MorphIcon icon={PanelRightOpen} size={15} reducedMotion="user" />
-                <span>Studio</span>
-              </button>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>Studio</span>
+                  {activeAlertCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-mono text-[10px] font-bold">
+                      {activeAlertCount}
+                    </span>
+                  )}
+                </span>
+              </Button>
             )}
           </div>
         </header>
@@ -164,6 +186,7 @@ export const TabletShell: React.FC<Props> = React.memo(
           hasSelectedCoords={hasSelectedCoords}
           isLoading={isLoading}
           onReset={onReset}
+          activeAlertCount={activeAlertCount}
         >
           {studioContent}
         </MobileLandscapePanel>
@@ -171,3 +194,4 @@ export const TabletShell: React.FC<Props> = React.memo(
     );
   }
 );
+

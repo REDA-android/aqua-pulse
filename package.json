@@ -19,14 +19,17 @@
     "eslint": "^10.16.0",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
+    "glisse": "^1.0.2",
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
     "lucide": "^1.83.0",
     "lucide-react": "^0.475.0",
+    "maplibre-gl": "^6.21.0",
     "morphicons": "^2.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.11.3",
+    "sharp": "^0.35.6",
     "ws": "^8.23.1"
   },
   "devDependencies": {

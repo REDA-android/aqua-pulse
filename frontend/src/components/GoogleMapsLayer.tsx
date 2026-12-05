@@ -11,18 +11,175 @@ import {
   useApiLoadingStatus,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { AnalysisResponse, SavedAnalysisDoc } from '../types';
+import { AnalysisResponse, MapOverlayMode, SavedAnalysisDoc } from '../types';
 
 const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
+
+export interface GoogleMapsOverlayConfig {
+  url: string | null;
+  mosaicUrl: string | null;
+  globalMidUrl: string | null;
+  globalWorldUrl: string | null;
+  maxNativeZoom: number;
+  minZoom?: number;
+}
 
 interface Props {
   selectedCoords: { lat: number; lon: number; name?: string } | null;
   analysis: AnalysisResponse | null;
   savedAnalyses: SavedAnalysisDoc[];
+  overlayMode?: MapOverlayMode;
+  overlayConfig?: GoogleMapsOverlayConfig;
+  opacity?: number;
   onSelectLocation: (lat: number, lon: number, name?: string) => void;
   onMapCenterChange?: (lat: number, lon: number) => void;
+  onZoomChange?: (zoom: number) => void;
   topOffsetClass?: string;
 }
+
+function toGoogleProxySafeTileUrl(rawUrl: string): string {
+  if (!rawUrl.startsWith('https://planetarycomputer.microsoft.com/api/data/v1/')) {
+    return rawUrl;
+  }
+  const encoded = encodeURIComponent(rawUrl)
+    .replace(/%7Bz%7D/gi, '{z}')
+    .replace(/%7Bx%7D/gi, '{x}')
+    .replace(/%7By%7D/gi, '{y}');
+  return `/api/tiles/pc?url=${encoded}`;
+}
+
+const GoogleMapsSpectralOverlay: React.FC<{
+  overlayMode?: MapOverlayMode;
+  overlayConfig?: GoogleMapsOverlayConfig;
+  opacity: number;
+}> = ({ overlayMode, overlayConfig, opacity }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!map || typeof google === 'undefined' || !google.maps?.ImageMapType) return;
+
+    map.overlayMapTypes.clear();
+
+    if (!overlayMode || overlayMode === 'none' || overlayMode === 'soil_heatmap' || !overlayConfig) {
+      return;
+    }
+
+    const hasWorld = Boolean(overlayConfig.globalWorldUrl);
+    const hasMid = Boolean(overlayConfig.globalMidUrl);
+    const hiResUrl =
+      overlayMode === 'ndvi'
+        ? null
+        : overlayConfig.mosaicUrl || overlayConfig.url;
+    const isTiered =
+      overlayMode === 'spectral' || overlayMode === 'gee' || overlayMode === 'ndvi';
+
+    const worldTemplate = overlayConfig.globalWorldUrl
+      ? toGoogleProxySafeTileUrl(overlayConfig.globalWorldUrl)
+      : null;
+    const midTemplate = overlayConfig.globalMidUrl
+      ? toGoogleProxySafeTileUrl(overlayConfig.globalMidUrl)
+      : null;
+    const hiResTemplate = hiResUrl ? toGoogleProxySafeTileUrl(hiResUrl) : null;
+
+    if (!worldTemplate && !midTemplate && !hiResTemplate) return;
+
+    const hiResMinZoom =
+      overlayConfig.minZoom && !hasMid && !hasWorld
+        ? overlayConfig.minZoom
+        : overlayMode === 'spectral' && Boolean(overlayConfig.mosaicUrl)
+        ? overlayConfig.minZoom && overlayConfig.minZoom < 9 && !hasMid
+          ? overlayConfig.minZoom
+          : 9
+        : hasMid
+        ? 9
+        : hasWorld
+        ? 5
+        : hiResUrl?.startsWith('https://planetarycomputer.microsoft.com/api/data/v1/')
+        ? 8
+        : 2;
+
+    const hiResMaxNative = Math.min(overlayConfig.maxNativeZoom || 14, 13);
+
+    // Zoom smoothly in-place if the user is zoomed out below the authentic sensor floor
+    const authenticFloor = worldTemplate || midTemplate ? 2 : hiResMinZoom;
+    const curZoom = map.getZoom() ?? 4;
+    if (curZoom < authenticFloor) {
+      map.setZoom(authenticFloor);
+    }
+
+    const imageMapType = new google.maps.ImageMapType({
+      name: 'AQUA-PULSE Spectral Overlay',
+      tileSize: new google.maps.Size(256, 256),
+      opacity,
+      minZoom: 2,
+      maxZoom: 18,
+      getTileUrl: (coord, zoom) => {
+        if (!coord || zoom < 2) return '';
+        const maxTile = 1 << zoom;
+        if (coord.y < 0 || coord.y >= maxTile) return '';
+        const x = ((coord.x % maxTile) + maxTile) % maxTile;
+
+        let template: string | null = null;
+        let tileZ = zoom;
+        let tileX = x;
+        let tileY = coord.y;
+
+        const midMinZoom = worldTemplate ? 5 : 2;
+        if (isTiered && (worldTemplate || midTemplate || overlayConfig.mosaicUrl)) {
+          if (zoom <= 4 && worldTemplate) {
+            template = worldTemplate;
+          } else if (zoom >= midMinZoom && zoom < hiResMinZoom && midTemplate) {
+            template = midTemplate;
+            if (tileZ > 8) {
+              const shift = tileZ - 8;
+              tileZ = 8;
+              tileX = tileX >> shift;
+              tileY = tileY >> shift;
+            }
+          } else if (zoom >= hiResMinZoom && hiResTemplate) {
+            template = hiResTemplate;
+            if (tileZ > hiResMaxNative) {
+              const shift = tileZ - hiResMaxNative;
+              tileZ = hiResMaxNative;
+              tileX = tileX >> shift;
+              tileY = tileY >> shift;
+            }
+          } else if (!hiResTemplate && midTemplate && zoom >= midMinZoom) {
+            template = midTemplate;
+            if (tileZ > 8) {
+              const shift = tileZ - 8;
+              tileZ = 8;
+              tileX = tileX >> shift;
+              tileY = tileY >> shift;
+            }
+          }
+        } else if (hiResTemplate && zoom >= hiResMinZoom) {
+          template = hiResTemplate;
+          if (tileZ > hiResMaxNative) {
+            const shift = tileZ - hiResMaxNative;
+            tileZ = hiResMaxNative;
+            tileX = tileX >> shift;
+            tileY = tileY >> shift;
+          }
+        }
+
+        if (!template) return '';
+        return template
+          .replace(/\{z\}/gi, String(tileZ))
+          .replace(/\{x\}/gi, String(tileX))
+          .replace(/\{y\}/gi, String(tileY));
+      },
+    });
+
+    map.overlayMapTypes.push(imageMapType);
+
+    return () => {
+      map.overlayMapTypes.clear();
+    };
+  }, [map, overlayMode, overlayConfig, opacity]);
+
+  return null;
+};
 
 const MapCameraController: React.FC<{
   selectedCoords: { lat: number; lon: number; name?: string } | null;
@@ -158,8 +315,12 @@ const GoogleMapsInner: React.FC<
   selectedCoords,
   analysis,
   savedAnalyses,
+  overlayMode,
+  overlayConfig,
+  opacity = 0.78,
   onSelectLocation,
   onMapCenterChange,
+  onZoomChange,
   mapTypeId,
   zoomCommand,
   recenterSeq,
@@ -191,7 +352,7 @@ const GoogleMapsInner: React.FC<
   return (
     <GoogleMap
       defaultCenter={selectedCoords ? { lat: selectedCoords.lat, lng: selectedCoords.lon } : { lat: 31.63, lng: -7.99 }}
-      defaultZoom={selectedCoords ? 11 : 4}
+      defaultZoom={selectedCoords ? 11 : 5}
       mapId="DEMO_MAP_ID"
       mapTypeId={mapTypeId}
       gestureHandling="greedy"
@@ -202,6 +363,9 @@ const GoogleMapsInner: React.FC<
       onCameraChanged={(ev) => {
         const c = ev.detail.center;
         if (c) onMapCenterChange?.(c.lat, c.lng);
+        if (typeof ev.detail.zoom === 'number' && Number.isFinite(ev.detail.zoom)) {
+          onZoomChange?.(Math.round(ev.detail.zoom));
+        }
       }}
       style={{ width: '100%', height: '100%' }}
     >
@@ -209,6 +373,11 @@ const GoogleMapsInner: React.FC<
         selectedCoords={selectedCoords}
         zoomCommand={zoomCommand}
         recenterSeq={recenterSeq}
+      />
+      <GoogleMapsSpectralOverlay
+        overlayMode={overlayMode}
+        overlayConfig={overlayConfig}
+        opacity={opacity}
       />
       {selectedCoords && <ActiveAnalysisMarker selectedCoords={selectedCoords} analysis={analysis} />}
       {savedAnalyses.map((item) => (
@@ -223,7 +392,7 @@ export const GoogleMapsLayer: React.FC<
     zoomCommand: { delta: number; seq: number };
     recenterSeq: number;
   }
-> = React.memo(({ selectedCoords, analysis, savedAnalyses, onSelectLocation, onMapCenterChange, topOffsetClass = 'top-[68px] left-3', zoomCommand, recenterSeq }) => {
+> = React.memo(({ selectedCoords, analysis, savedAnalyses, overlayMode, overlayConfig, opacity, onSelectLocation, onMapCenterChange, onZoomChange, topOffsetClass = 'top-[68px] left-3', zoomCommand, recenterSeq }) => {
   const [mapTypeId, setMapTypeId] = useState<'hybrid' | 'roadmap' | 'terrain'>('hybrid');
 
   if (!GOOGLE_MAPS_API_KEY) {
@@ -254,8 +423,12 @@ export const GoogleMapsLayer: React.FC<
           selectedCoords={selectedCoords}
           analysis={analysis}
           savedAnalyses={savedAnalyses}
+          overlayMode={overlayMode}
+          overlayConfig={overlayConfig}
+          opacity={opacity}
           onSelectLocation={onSelectLocation}
           onMapCenterChange={onMapCenterChange}
+          onZoomChange={onZoomChange}
           mapTypeId={mapTypeId}
           zoomCommand={zoomCommand}
           recenterSeq={recenterSeq}

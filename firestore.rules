@@ -93,6 +93,55 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Validation Blueprint: CuratedItem
+    function isValidCuratedItem(data) {
+      return data.keys().hasAll(['ownerId', 'kind', 'title', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'kind', 'title', 'source', 'summary', 'referenceUrl', 'identifier', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.kind is string && data.kind in ['literature', 'molecule', 'trial', 'github', 'dataset', 'document']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 220
+        && data.source is string && data.source.size() >= 1 && data.source.size() <= 60
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 1000))
+        && (!('referenceUrl' in data) || (data.referenceUrl is string && data.referenceUrl.size() <= 500))
+        && (!('identifier' in data) || (data.identifier is string && data.identifier.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: WatchedZone
+    function isValidWatchedZone(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'latitude', 'longitude', 'metric',
+          'operator', 'threshold', 'severity', 'enabled', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'latitude', 'longitude', 'metric', 'spectralIndex',
+          'operator', 'threshold', 'severity', 'enabled',
+          'aoiAreaKm2', 'aoiBbox', 'lastValue', 'lastTriggered', 'lastCheckedAtMs', 'lastSummary',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.metric is string && data.metric in ['spectral_index', 'spectral_zscore', 'hydric_risk', 'temp_max_c', 'precip_7d_mm', 'soil_wetness']
+        && (!('spectralIndex' in data) || (data.spectralIndex is string && data.spectralIndex.size() >= 1 && data.spectralIndex.size() <= 32))
+        && data.operator is string && data.operator in ['lt', 'lte', 'gt', 'gte']
+        && data.threshold is number && data.threshold >= -1000 && data.threshold <= 10000
+        && data.severity is string && data.severity in ['info', 'warning', 'critical']
+        && data.enabled is bool
+        && (!('aoiAreaKm2' in data) || (data.aoiAreaKm2 is number && data.aoiAreaKm2 >= 0 && data.aoiAreaKm2 <= 100000))
+        && (!('aoiBbox' in data) || (data.aoiBbox is list && data.aoiBbox.size() == 4 && data.aoiBbox[0] is number && data.aoiBbox[1] is number && data.aoiBbox[2] is number && data.aoiBbox[3] is number))
+        && (!('lastValue' in data) || (data.lastValue is number))
+        && (!('lastTriggered' in data) || (data.lastTriggered is bool))
+        && (!('lastCheckedAtMs' in data) || (data.lastCheckedAtMs is number && data.lastCheckedAtMs >= 0))
+        && (!('lastSummary' in data) || (data.lastSummary is string && data.lastSummary.size() <= 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Collection: /users/{userId} (PII strictly owner-only, list denied)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -179,6 +228,55 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid
           && get(/databases/$(database)/documents/chatSessions/$(sessionId)).data.ownerId == request.auth.uid;
       }
+    }
+
+    // Collection: /curatedItems/{itemId}
+    match /curatedItems/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidCuratedItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidCuratedItem(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'summary', 'referenceUrl', 'identifier', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(itemId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: /watchedZones/{zoneId}
+    match /watchedZones/{zoneId} {
+      allow get: if isSignedIn() && isValidId(zoneId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(zoneId)
+        && isValidWatchedZone(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(zoneId)
+        && isValidWatchedZone(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'metric', 'spectralIndex', 'operator', 'threshold', 'severity', 'enabled', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastValue', 'lastTriggered', 'lastCheckedAtMs', 'lastSummary', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(zoneId) && existing().ownerId == request.auth.uid;
     }
   }
 }

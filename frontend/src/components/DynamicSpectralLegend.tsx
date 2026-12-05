@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { SegmentedControl } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import { SlidersHorizontal } from 'lucide';
 import type { LiveSpectralTile } from '../types';
@@ -22,6 +23,14 @@ export const DynamicSpectralLegend: React.FC<Props> = React.memo(
   }) => {
     const [legendTab, setLegendTab] = useState<'left' | 'right'>('left');
 
+    const legendTabItems = useMemo(
+      () => [
+        { value: 'left', label: `Gauche · ${activeIndex}` },
+        { value: 'right', label: `Droite · ${compareRightIndex}` },
+      ],
+      [activeIndex, compareRightIndex]
+    );
+
     const showingRight = compareMode && legendTab === 'right';
     const targetCode = showingRight ? compareRightIndex : activeIndex;
     const targetTile = showingRight ? compareRightTile : spectralTile;
@@ -43,37 +52,15 @@ export const DynamicSpectralLegend: React.FC<Props> = React.memo(
         </div>
 
         {compareMode && (
-          <div
-            role="tablist"
-            aria-label="Choisir la légende à afficher"
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#050811]/85 border border-white/[0.08]"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!showingRight}
-              onClick={() => setLegendTab('left')}
-              className={`h-7 px-2 rounded-lg font-mono text-[11px] font-semibold phi-transition whitespace-nowrap truncate ${
-                !showingRight
-                  ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/35'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Gauche · {activeIndex}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={showingRight}
-              onClick={() => setLegendTab('right')}
-              className={`h-7 px-2 rounded-lg font-mono text-[11px] font-semibold phi-transition whitespace-nowrap truncate ${
-                showingRight
-                  ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/35'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Droite · {compareRightIndex}
-            </button>
+          <div className="aq-cqi-host">
+            <SegmentedControl
+              size="sm"
+              className="aq-seg-full"
+              items={legendTabItems}
+              value={legendTab}
+              onValueChange={(val) => setLegendTab(val as 'left' | 'right')}
+              aria-label="Choisir la légende à afficher"
+            />
           </div>
         )}
 
@@ -88,10 +75,16 @@ export const DynamicSpectralLegend: React.FC<Props> = React.memo(
             className="h-2.5 w-full rounded-full ring-1 ring-white/20"
             style={{ background: spec.gradient }}
           />
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-300 tabular-nums">
-            <span>{spec.minLabel}</span>
-            <span>{spec.maxLabel}</span>
+          <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-slate-300 tabular-nums">
+            <span className="truncate">{spec.minLabel}</span>
+            <span className="text-slate-400 truncate text-center">{spec.midLabel}</span>
+            <span className="truncate text-right">{spec.maxLabel}</span>
           </div>
+          {spec.meaning && (
+            <p className="text-[10.5px] text-sky-200/90 leading-snug bg-white/[0.03] rounded-lg px-2 py-1 border border-white/[0.06]">
+              {spec.meaning}
+            </p>
+          )}
         </div>
 
         <ul className="space-y-1.5 pt-1 border-t border-white/[0.08]" aria-label="Seuils d'interprétation">

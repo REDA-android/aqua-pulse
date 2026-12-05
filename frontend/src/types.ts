@@ -109,6 +109,7 @@ export interface AlphaEarthData {
   ndwi_tile_url: string | null;
   smap_soil_tile_url: string;
   ndvi_tile_url: string;
+  ndvi_mid_tile_url?: string | null;
   lst_tile_url: string;
   status_message: string;
   gee_editor_script: string;
@@ -244,6 +245,8 @@ export interface GeocodeResult {
   longitude: number;
 }
 
+export type SpectralSensor = 'sentinel-2-l2a' | 'sentinel-1-rtc' | 'landsat-c2-l2';
+
 export interface SpectralIndexItem {
   short_name: string;
   long_name: string;
@@ -252,15 +255,21 @@ export interface SpectralIndexItem {
   application_domain: string;
   platforms: string[];
   reference: string;
+  s2_computable?: boolean;
+  s2_reason?: string;
+  sensor?: SpectralSensor;
 }
 
 export interface LiveSpectralTile {
   index: string;
   long_name: string;
   domain: string;
+  sensor?: SpectralSensor;
+  min_zoom?: number;
   formula: string;
   s2_expression: string;
   used_s2_fallback: boolean;
+  modis_approximated?: boolean;
   scene_id: string;
   scene_date: string;
   cloud_cover_pct: number;
@@ -271,7 +280,11 @@ export interface LiveSpectralTile {
   global_world_tile_url?: string | null;
   legend: {
     left: string;
+    mid?: string;
     right: string;
+    meaning?: string;
+    rescale?: string;
+    full_range?: string;
     gradient: string;
   };
   source: string;
@@ -287,6 +300,9 @@ export interface GeeDatasetItem {
   sample_code: string;
   start_date: string;
   end_date: string;
+  executable?: boolean;
+  execution_engine?: string;
+  unavailable_reason?: string;
 }
 
 export interface CatalogStats {
@@ -329,7 +345,7 @@ export interface SavedAnalysisDoc {
   updatedAtMs: number;
 }
 
-export type StudioTab = 'telemetry' | 'satellite' | 'catalog' | 'assistant';
+export type StudioTab = 'telemetry' | 'satellite' | 'monitoring' | 'catalog' | 'lab' | 'assistant';
 export type BasemapId = 'sentinel2' | 'esri' | 'dark' | 'osm' | 'google';
 export type MapOverlayMode = 'spectral' | 'soil_heatmap' | 'gee' | 'smap' | 'ndvi' | 'lst' | 'none';
 export type SoilMoistureParam = 'GWETTOP' | 'GWETROOT';
@@ -338,6 +354,8 @@ export interface GeeExecutionResult {
   ok: boolean;
   layer_name: string;
   dataset_id: string;
+  sensor?: SpectralSensor;
+  min_zoom?: number;
   center: { lat: number; lon: number };
   zoom: number;
   tile_url: string;
@@ -350,6 +368,12 @@ export interface GeeExecutionResult {
   max: number;
   palette: string[];
   gradient: string;
+  legend_left?: string;
+  legend_mid?: string;
+  legend_right?: string;
+  legend_meaning?: string;
+  dataset_note?: string;
+  enable_3d_globe?: boolean;
   expression: string;
   scene_date: string;
   cloud_cover_pct: number | null;
@@ -375,3 +399,331 @@ export interface SoilMoistureHeatmapData {
   source: string;
 }
 
+export type LiteratureSource =
+  | 'openalex'
+  | 'arxiv'
+  | 'europepmc'
+  | 'biorxiv'
+  | 'trials'
+  | 'github';
+
+export interface ScientificWorkItem {
+  id: string;
+  source: LiteratureSource;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string;
+  citationCount: number | null;
+  abstract: string;
+  url: string;
+  doi: string | null;
+  tags: string[];
+  statusLabel?: string;
+}
+
+export interface ChemicalSearchResult {
+  id: string;
+  source: 'chembl' | 'pubchem';
+  name: string;
+  formula: string | null;
+  molecularWeight: number | null;
+  exactMass: number | null;
+  smiles: string | null;
+  inchikey: string | null;
+  alogp: number | null;
+  tpsa: number | null;
+  hba: number | null;
+  hbd: number | null;
+  rotatableBonds: number | null;
+  ro5Violations: number | null;
+  maxPhase: number | null;
+  moleculeType: string | null;
+  url: string;
+}
+
+export interface AdductEntry {
+  ion: string;
+  polarity: 'positive' | 'negative';
+  mz: number;
+  charge: number;
+  multimer: number;
+  formulaNote: string;
+}
+
+export interface SpectralMatchItem {
+  id: string;
+  source: 'massbank' | 'pubchem_isobar';
+  title: string;
+  formula: string | null;
+  exactMass: number | null;
+  precursorMz: number | null;
+  adductType: string | null;
+  instrumentType: string | null;
+  massErrorPpm: number | null;
+  url: string;
+}
+
+export interface AdductSummaryResponse {
+  formula: string;
+  normalizedFormula: string;
+  elementCounts: Record<string, number>;
+  exactMassDa: number;
+  nominalMass: number;
+  dbe: number | null;
+  adducts: AdductEntry[];
+  spectralMatches?: SpectralMatchItem[];
+  libraryWarning?: string;
+}
+
+export type CheminformaticsWorkflowType =
+  | 'cofolding'
+  | 'core'
+  | 'doc2mol'
+  | 'ml'
+  | 'physics'
+  | 'reactions'
+  | 'magma';
+
+export interface CheminformaticsWorkflowOutput {
+  workflow: CheminformaticsWorkflowType;
+  title: string;
+  summary: string;
+  descriptors: Array<{ label: string; value: string }>;
+  stepsOrHypotheses: string[];
+  cautions: string[];
+  model: string;
+}
+
+export interface DocumentAnalysisResponse {
+  filename: string;
+  mimeType: string;
+  model: string;
+  summary: string;
+  keyMetrics: Array<{ label: string; value: string }>;
+  extractedMolecules: Array<{
+    name: string;
+    formula?: string;
+    smilesOrIdentifier?: string;
+    context?: string;
+  }>;
+  answer: string;
+}
+
+export interface DecisionEvaluationResponse {
+  model: string;
+  preset: string;
+  answers: Record<string, any>;
+}
+
+export interface SemanticRankedCandidate {
+  id: string;
+  title: string;
+  text: string;
+  meta?: string;
+  similarity: number;
+}
+
+export type CuratedKind = 'literature' | 'molecule' | 'trial' | 'github' | 'dataset' | 'document';
+
+export interface CuratedItemDoc {
+  id: string;
+  ownerId: string;
+  kind: CuratedKind;
+  title: string;
+  source: string;
+  summary?: string;
+  referenceUrl?: string;
+  identifier?: string;
+  updatedAtMs: number;
+}
+
+export type AnomalyStatus = 'normal' | 'watch_low' | 'watch_high' | 'anomaly_low' | 'anomaly_high';
+
+export interface SpectralTimePoint {
+  date: string;
+  scene_id: string;
+  cloud_cover_pct: number;
+  value: number;
+  z_score: number;
+  anomaly: AnomalyStatus;
+  tile_url: string;
+}
+
+export interface ClimateBaselinePoint {
+  date: string;
+  soil_wetness_top: number | null;
+  soil_wetness_root: number | null;
+  precip_mm: number | null;
+  temp_max_c: number | null;
+  soil_z_score: number | null;
+}
+
+export interface MultiDateTimeSeriesResult {
+  index: string;
+  long_name: string;
+  domain: string;
+  sensor: SpectralSensor;
+  expression: string;
+  months: number;
+  max_cloud_pct: number;
+  coordinates: { lat: number; lon: number };
+  legend: {
+    left: string;
+    mid: string;
+    right: string;
+    meaning: string;
+    rescale: string;
+    gradient: string;
+  };
+  stats: {
+    count: number;
+    mean: number | null;
+    std: number | null;
+    min: number | null;
+    max: number | null;
+    latest_value: number | null;
+    latest_date: string | null;
+    latest_z_score: number | null;
+    latest_anomaly: AnomalyStatus;
+    delta_first_last: number | null;
+    trend_per_year: number | null;
+    anomaly_count: number;
+  };
+  points: SpectralTimePoint[];
+  nasa_baseline: {
+    days: number;
+    mean_soil_wetness_root: number | null;
+    total_precip_mm: number;
+    mean_temp_max_c: number | null;
+    series: ClimateBaselinePoint[];
+  };
+  source: string;
+}
+
+export interface BiDateCompareState {
+  index: string;
+  sensor: SpectralSensor;
+  beforeDate: string;
+  afterDate: string;
+  beforeTileUrl: string;
+  afterTileUrl: string;
+  beforeValue: number;
+  afterValue: number;
+  legend: {
+    left: string;
+    mid?: string;
+    right: string;
+    meaning?: string;
+    gradient: string;
+  };
+}
+
+export type AoiDrawMode = 'none' | 'polygon' | 'rectangle';
+
+export interface AoiPolygon {
+  id: string;
+  name: string;
+  /** Closed [lon, lat] WGS84 ring */
+  ring: [number, number][];
+  areaHa: number;
+  areaKm2: number;
+  perimeterKm: number;
+  centroid: { lat: number; lon: number };
+  bbox: [number, number, number, number];
+  source: 'drawn_polygon' | 'drawn_rectangle' | 'imported_geojson' | 'quick_buffer';
+}
+
+export interface ZonalHistogramBin {
+  label: string;
+  start: number;
+  end: number;
+  count: number;
+}
+
+export interface ZonalStatsResult {
+  index: string;
+  long_name: string;
+  domain: string;
+  sensor: SpectralSensor;
+  expression: string;
+  scene_id: string;
+  scene_date: string;
+  cloud_cover_pct: number;
+  tile_url: string;
+  legend: {
+    left: string;
+    mid: string;
+    right: string;
+    meaning: string;
+    rescale: string;
+    gradient: string;
+  };
+  geometry: {
+    area_m2: number;
+    area_ha: number;
+    area_km2: number;
+    perimeter_km: number;
+    centroid: { lat: number; lon: number };
+    bbox: [number, number, number, number];
+    vertex_count: number;
+  };
+  stats: {
+    min: number | null;
+    p10: number | null;
+    median: number | null;
+    mean: number | null;
+    p90: number | null;
+    max: number | null;
+    std: number | null;
+    valid_pixels: number;
+    valid_percent: number;
+  };
+  histogram: ZonalHistogramBin[];
+  source: string;
+}
+
+export type WatchMetric =
+  | 'spectral_index'
+  | 'spectral_zscore'
+  | 'hydric_risk'
+  | 'temp_max_c'
+  | 'precip_7d_mm'
+  | 'soil_wetness';
+
+export type WatchOperator = 'lt' | 'lte' | 'gt' | 'gte';
+export type WatchSeverity = 'info' | 'warning' | 'critical';
+
+export interface WatchedZoneDoc {
+  id: string;
+  ownerId: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  metric: WatchMetric;
+  spectralIndex?: string;
+  operator: WatchOperator;
+  threshold: number;
+  severity: WatchSeverity;
+  enabled: boolean;
+  aoiAreaKm2?: number;
+  aoiBbox?: [number, number, number, number];
+  lastValue?: number;
+  lastTriggered?: boolean;
+  lastCheckedAtMs?: number;
+  lastSummary?: string;
+  updatedAtMs: number;
+  storageSource?: 'cloud' | 'local';
+}
+
+export interface WatchZoneEvaluationResult {
+  id: string;
+  ok: boolean;
+  triggered: boolean;
+  measured_value: number | null;
+  unit: string;
+  evaluated_at: string;
+  scene_date?: string | null;
+  summary: string;
+  error?: string;
+}

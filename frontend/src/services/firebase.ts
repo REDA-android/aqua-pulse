@@ -17,13 +17,26 @@ import {
   where,
 } from 'firebase/firestore';
 import firebaseConfig from '../../../firebase-applet-config.json';
-import { AnalysisResponse, AssistantMode, SavedAnalysisDoc } from '../types';
+import {
+  AnalysisResponse,
+  AssistantMode,
+  CuratedItemDoc,
+  CuratedKind,
+  SavedAnalysisDoc,
+  WatchedZoneDoc,
+  WatchMetric,
+  WatchOperator,
+  WatchSeverity,
+} from '../types';
 import {
   BLUEPRINT_LIMITS,
   sanitizeChatMode,
   sanitizeChatText,
+  sanitizeCuratedItemPayload,
   sanitizeId,
   sanitizeSavedAnalysisPayload,
+  sanitizeWatchedZonePayload,
+  sanitizeWatchedZoneStatusUpdate,
   truncateNonEmpty,
 } from './firestoreValidation';
 
@@ -310,3 +323,220 @@ export async function persistChatTurn(params: {
     handleFirestoreError(error, OperationType.WRITE, sessionPath);
   }
 }
+
+export function subscribeCuratedItems(
+  uid: string,
+  onData: (items: CuratedItemDoc[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'curatedItems';
+  const q = query(
+    collection(db, path),
+    where('ownerId', '==', uid),
+    orderBy('updatedAt', 'desc'),
+    limit(60)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: CuratedItemDoc[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId || ''),
+          kind: (data.kind || 'dataset') as CuratedKind,
+          title: String(data.title || ''),
+          source: String(data.source || ''),
+          summary: typeof data.summary === 'string' ? data.summary : undefined,
+          referenceUrl: typeof data.referenceUrl === 'string' ? data.referenceUrl : undefined,
+          identifier: typeof data.identifier === 'string' ? data.identifier : undefined,
+          updatedAtMs: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : Date.now(),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveCuratedItemDoc(
+  uid: string,
+  item: {
+    idHint?: string;
+    kind: CuratedKind;
+    title: string;
+    source: string;
+    summary?: string;
+    referenceUrl?: string;
+    identifier?: string;
+  }
+): Promise<string> {
+  const sanitized = sanitizeCuratedItemPayload(uid, item);
+  const rawId = item.idHint || `${uid.slice(0, 8)}_${sanitized.kind}_${Date.now()}`;
+  const docId = sanitizeId(rawId, 'cur');
+  const path = `curatedItems/${docId}`;
+  const ref = doc(db, 'curatedItems', docId);
+  try {
+    await setDoc(ref, {
+      ...sanitized,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCuratedItemDoc(itemId: string): Promise<void> {
+  const safeId = sanitizeId(itemId, 'cur');
+  const path = `curatedItems/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'curatedItems', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeWatchedZones(
+  uid: string,
+  onData: (items: WatchedZoneDoc[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'watchedZones';
+  const q = query(
+    collection(db, path),
+    where('ownerId', '==', uid),
+    orderBy('updatedAt', 'desc'),
+    limit(40)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: WatchedZoneDoc[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const rawBbox = Array.isArray(data.aoiBbox) && data.aoiBbox.length === 4
+          ? (data.aoiBbox.map(Number) as [number, number, number, number])
+          : undefined;
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId || ''),
+          name: String(data.name || ''),
+          latitude: Number(data.latitude || 0),
+          longitude: Number(data.longitude || 0),
+          metric: (data.metric || 'hydric_risk') as WatchMetric,
+          spectralIndex: typeof data.spectralIndex === 'string' ? data.spectralIndex : undefined,
+          operator: (data.operator || 'gt') as WatchOperator,
+          threshold: Number(data.threshold ?? 0),
+          severity: (data.severity || 'warning') as WatchSeverity,
+          enabled: data.enabled !== false,
+          aoiAreaKm2: typeof data.aoiAreaKm2 === 'number' ? data.aoiAreaKm2 : undefined,
+          aoiBbox: rawBbox,
+          lastValue: typeof data.lastValue === 'number' ? data.lastValue : undefined,
+          lastTriggered: typeof data.lastTriggered === 'boolean' ? data.lastTriggered : undefined,
+          lastCheckedAtMs: typeof data.lastCheckedAtMs === 'number' ? data.lastCheckedAtMs : undefined,
+          lastSummary: typeof data.lastSummary === 'string' ? data.lastSummary : undefined,
+          updatedAtMs: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : Date.now(),
+          storageSource: 'cloud',
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveWatchedZoneDoc(
+  uid: string,
+  input: {
+    idHint?: string;
+    name: string;
+    latitude: number;
+    longitude: number;
+    metric: WatchMetric;
+    spectralIndex?: string;
+    operator: WatchOperator;
+    threshold: number;
+    severity: WatchSeverity;
+    enabled?: boolean;
+    aoiAreaKm2?: number;
+    aoiBbox?: [number, number, number, number];
+  }
+): Promise<string> {
+  const sanitized = sanitizeWatchedZonePayload(uid, input);
+  const rawId = input.idHint || `${uid.slice(0, 8)}_wz_${Date.now()}`;
+  const docId = sanitizeId(rawId, 'wz');
+  const path = `watchedZones/${docId}`;
+  const ref = doc(db, 'watchedZones', docId);
+  try {
+    await setDoc(ref, {
+      ...sanitized,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateWatchedZoneEnabledDoc(zoneId: string, enabled: boolean): Promise<void> {
+  const safeId = sanitizeId(zoneId, 'wz');
+  const path = `watchedZones/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'watchedZones', safeId), {
+      enabled: Boolean(enabled),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateWatchedZoneStatusDoc(
+  zoneId: string,
+  status: {
+    lastValue?: number | null;
+    lastTriggered: boolean;
+    lastCheckedAtMs: number;
+    lastSummary: string;
+  }
+): Promise<void> {
+  const safeId = sanitizeId(zoneId, 'wz');
+  const path = `watchedZones/${safeId}`;
+  const clean = sanitizeWatchedZoneStatusUpdate(status);
+  try {
+    await updateDoc(doc(db, 'watchedZones', safeId), {
+      ...clean,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteWatchedZoneDoc(zoneId: string): Promise<void> {
+  const safeId = sanitizeId(zoneId, 'wz');
+  const path = `watchedZones/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'watchedZones', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+

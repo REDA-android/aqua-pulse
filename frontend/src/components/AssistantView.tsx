@@ -481,34 +481,40 @@ export const AssistantView: React.FC<Props> = React.memo(
 
     return (
       <section aria-label="Assistant IA Gemini et Voix Live" className="flex flex-col h-full min-h-0 gap-phi-2 sm:gap-phi-3">
-        {/* Top Sub-Mode Switcher: Merged Chat + Voice Live | Brief Gemma 3 */}
-        <div className="grid grid-cols-2 gap-phi-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.07] shrink-0">
+        {/* Top Sub-Mode Switcher: Chat + Voice Live | Brief */}
+        <div
+          role="tablist"
+          aria-label="Modes de l'Assistant Gemini"
+          className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.07] shrink-0"
+        >
           <button
             type="button"
+            role="tab"
             onClick={() => setSubMode('chat')}
-            aria-pressed={subMode === 'chat'}
-            className={`h-phi-control rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition px-1 ${
+            aria-selected={subMode === 'chat'}
+            className={`h-phi-control rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
               subMode === 'chat'
                 ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={MessageSquare} size={13} reducedMotion="user" />
+            <MorphIcon icon={MessageSquare} size={12} reducedMotion="user" />
             <span className="truncate">Chat</span>
           </button>
           <button
             type="button"
+            role="tab"
             onClick={() => setSubMode('brief')}
-            aria-pressed={subMode === 'brief'}
+            aria-selected={subMode === 'brief'}
             aria-label="Brief Gemma 3"
             title="Brief Gemma 3"
-            className={`h-phi-control rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition px-1 ${
+            className={`h-phi-control rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
               subMode === 'brief'
                 ? 'bg-cyan-400/20 text-cyan-200 ring-1 ring-cyan-400/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={Sparkles} size={13} reducedMotion="user" />
+            <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
             <span className="truncate">Brief</span>
           </button>
         </div>

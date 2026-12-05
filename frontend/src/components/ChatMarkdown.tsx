@@ -78,15 +78,18 @@ export const ChatMarkdown: React.FC<Props> = React.memo(({ content }) => {
 
         if (block.type === 'ordered-list') {
           return (
-            <ol key={bIdx} className="space-y-1.5 pl-1">
-              {block.items.map((item, iIdx) => (
-                <li key={iIdx} className="flex items-start gap-2">
-                  <span className="text-[11px] font-mono font-bold text-sky-300 shrink-0 mt-[2px]">
-                    {iIdx + 1}.
-                  </span>
-                  <span className="flex-1 min-w-0">{renderInline(item)}</span>
-                </li>
-              ))}
+            <ol key={bIdx} start={block.start} className="space-y-1.5 pl-1">
+              {block.items.map((item, iIdx) => {
+                const itemNum = block.numbers[iIdx] ?? block.start + iIdx;
+                return (
+                  <li key={iIdx} className="flex items-start gap-2">
+                    <span className="text-[11px] font-mono font-bold text-sky-300 shrink-0 mt-[2px] tabular-nums">
+                      {itemNum}.
+                    </span>
+                    <span className="flex-1 min-w-0">{renderInline(item)}</span>
+                  </li>
+                );
+              })}
             </ol>
           );
         }

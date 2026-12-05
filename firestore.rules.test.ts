@@ -16,11 +16,15 @@ test('firestore.rules covers every collection declared in firebase-blueprint.jso
   assert.ok(paths.includes('/savedAnalyses/{analysisId}'));
   assert.ok(paths.includes('/chatSessions/{sessionId}'));
   assert.ok(paths.includes('/chatSessions/{sessionId}/messages/{messageId}'));
+  assert.ok(paths.includes('/curatedItems/{itemId}'));
+  assert.ok(paths.includes('/watchedZones/{zoneId}'));
 
   assert.match(rules, /match \/users\/\{userId\}/);
   assert.match(rules, /match \/savedAnalyses\/\{analysisId\}/);
   assert.match(rules, /match \/chatSessions\/\{sessionId\}/);
   assert.match(rules, /match \/messages\/\{messageId\}/);
+  assert.match(rules, /match \/curatedItems\/\{itemId\}/);
+  assert.match(rules, /match \/watchedZones\/\{zoneId\}/);
 });
 
 test('Dirty Dozen security gates are present (verified email, PII isolation, hasOnly, timestamps, master gate)', () => {
@@ -31,5 +35,8 @@ test('Dirty Dozen security gates are present (verified email, PII isolation, has
   assert.match(rules, /incoming\(\)\.updatedAt == request\.time/);
   assert.match(rules, /exists\(\/databases\/\$\(database\)\/documents\/chatSessions\/\$\(sessionId\)\)/);
   assert.match(rules, /isValidId\(analysisId\)/);
+  assert.match(rules, /isValidId\(zoneId\)/);
+  assert.match(rules, /isValidWatchedZone\(incoming\(\)\)/);
+  assert.match(rules, /data\.aoiBbox is list && data\.aoiBbox\.size\(\) == 4/);
   assert.match(rules, /existing\(\)\.ownerId == request\.auth\.uid/);
 });

@@ -8,13 +8,11 @@ import {
   Mic,
   MicOff,
   PhoneOff,
-  Radio,
   ExternalLink,
   Trash2,
   Loader2,
-  Volume2,
   MessageSquare,
-  X,
+  RotateCcw,
 } from 'lucide';
 import { AnalysisResponse, AssistantMode, ChatMessageItem } from '../../types';
 import { sendAssistantChat } from '../../services/api';
@@ -22,6 +20,7 @@ import { useFirebaseAuth } from '../../contexts/FirebaseAuthContext';
 import { persistChatTurn } from '../../services/firebase';
 import { GemmaBriefView } from '../GemmaBriefView';
 import { ChatMarkdown } from '../ChatMarkdown';
+import { normalizeUnavailableLabel } from '../../utils/mobileFormatting';
 
 interface Props {
   analysis: AnalysisResponse | null;
@@ -30,6 +29,7 @@ interface Props {
   activeSpectralIndex: string;
   onReanalyzeBrief: () => void;
   briefLoading: boolean;
+  onVoiceFullscreenChange?: (active: boolean) => void;
 }
 
 interface VoiceTranscriptItem {
@@ -75,37 +75,22 @@ function base64Pcm24kToFloat32(base64: string): Float32Array<ArrayBuffer> {
 }
 
 /**
- * Crisp circular Voice Live waveform + 4-point sparkle icon matching the user's reference.
- */
-const VoiceLiveIcon: React.FC<{ size?: number; className?: string }> = ({
-  size = 20,
-  className = '',
-}) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    aria-hidden="true"
-    className={className}
-  >
-    {/* Three vertical soundwave bars */}
-    <rect x="5" y="10.2" width="2.4" height="7.2" rx="1.2" />
-    <rect x="9.6" y="7.8" width="2.4" height="10.8" rx="1.2" />
-    <rect x="14.2" y="11.6" width="2.4" height="5.2" rx="1.2" />
-    {/* Four-point sparkle star */}
-    <path d="M18.2 3.2L19.15 5.65L21.6 6.6L19.15 7.55L18.2 10L17.25 7.55L14.8 6.6L17.25 5.65L18.2 3.2Z" />
-  </svg>
-);
-
-/**
- * Completely independent Phone-native Assistant experience:
- * - Zero nested double scrollbars (single flex-1 touch scroller)
- * - Unified single intelligent AI engine (Gemini 4 + auto Search/Maps grounding)
- * - Chat & Voice Live merged with a dedicated circular Voice Live icon button
+ * Mobile-only Assistant IA:
+ * - Chat tab: compact intro + horizontal suggestion chips + generous conversation height + clear composer
+ * - Fullscreen Live Voice mode: clean dedicated voice overlay with live state, audio visualizer,
+ *   short readable transcript, and large thumb-friendly Muet & Quitter/Raccrocher controls (hides bottom nav)
+ * - Brief tab: structured mobile Brief view with distinct 1, 2, 3 sections & top KPI strip
  */
 export const PhoneAssistantScreen: React.FC<Props> = React.memo(
-  ({ analysis, selectedCoords, mapCenter, activeSpectralIndex, onReanalyzeBrief, briefLoading }) => {
+  ({
+    analysis,
+    selectedCoords,
+    mapCenter,
+    activeSpectralIndex,
+    onReanalyzeBrief,
+    briefLoading,
+    onVoiceFullscreenChange,
+  }) => {
     const { user } = useFirebaseAuth();
 
     const [subMode, setSubMode] = useState<'chat' | 'brief'>('chat');
@@ -122,6 +107,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
     const [voiceError, setVoiceError] = useState<string | null>(null);
     const [micMuted, setMicMuted] = useState(false);
     const [modelSpeaking, setModelSpeaking] = useState(false);
+    const [audioLevel, setAudioLevel] = useState(0);
     const [voiceTranscripts, setVoiceTranscripts] = useState<VoiceTranscriptItem[]>([]);
 
     const wsRef = useRef<WebSocket | null>(null);
@@ -135,6 +121,14 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
     const voiceHasErrorRef = useRef(false);
 
     micMutedRef.current = micMuted;
+
+    // Notify PhoneShell to hide bottom nav ONLY when fullscreen Live Voice is active
+    useEffect(() => {
+      onVoiceFullscreenChange?.(voiceOpen);
+      return () => {
+        onVoiceFullscreenChange?.(false);
+      };
+    }, [voiceOpen, onVoiceFullscreenChange]);
 
     useEffect(() => {
       if (messages.length === 0 && !sending) return;
@@ -162,7 +156,8 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         waterBalance7dMm: analysis?.weathernext.summary.net_water_balance_7d_mm ?? null,
         spectralIndex: activeSpectralIndex,
         soilPh: es?.soilgrids.status === 'live' ? es.soilgrids.ph_h2o : null,
-        soilTexture: es?.soilgrids.status === 'live' ? es.soilgrids.texture_class ?? undefined : undefined,
+        soilTexture:
+          es?.soilgrids.status === 'live' ? es.soilgrids.texture_class ?? undefined : undefined,
         soilClayPct: es?.soilgrids.status === 'live' ? es.soilgrids.clay_pct : null,
         soilSandPct: es?.soilgrids.status === 'live' ? es.soilgrids.sand_pct : null,
         seismicCount: es?.usgs_seismic.status === 'live' ? es.usgs_seismic.event_count : null,
@@ -230,7 +225,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
             }).catch(() => {});
           }
         } catch (err: any) {
-          setChatError(err?.message || "Erreur lors de l'appel à l'assistant Gemini.");
+          setChatError(normalizeUnavailableLabel(err?.message) || 'Donnée indisponible');
         } finally {
           setSending(false);
         }
@@ -284,6 +279,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         }
       }
       setModelSpeaking(false);
+      setAudioLevel(0);
       setVoiceStatus(preserveError || voiceHasErrorRef.current ? 'error' : 'idle');
     }, []);
 
@@ -336,7 +332,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
 
       if (!navigator.mediaDevices?.getUserMedia) {
         voiceHasErrorRef.current = true;
-        setVoiceError("L'accès au microphone n'est pas supporté sur ce navigateur.");
+        setVoiceError('Microphone non disponible sur ce navigateur.');
         setVoiceStatus('error');
         return;
       }
@@ -393,8 +389,17 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
             processorRef.current = processor;
 
             processor.onaudioprocess = (ev) => {
-              if (micMutedRef.current || ws.readyState !== WebSocket.OPEN) return;
+              if (micMutedRef.current || ws.readyState !== WebSocket.OPEN) {
+                setAudioLevel(0);
+                return;
+              }
               const channelData = ev.inputBuffer.getChannelData(0);
+              let sumSq = 0;
+              for (let i = 0; i < channelData.length; i += 16) {
+                sumSq += channelData[i] * channelData[i];
+              }
+              const rms = Math.sqrt(sumSq / Math.max(1, channelData.length / 16));
+              setAudioLevel(Math.min(1, rms * 5.5));
               const base64Pcm = float32ToPcm16Base64(channelData, activeCapture.sampleRate);
               ws.send(JSON.stringify({ type: 'audio', data: base64Pcm }));
             };
@@ -423,7 +428,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                 return [...prev.slice(0, -1), { ...last, text: `${last.text}${payload.text}` }];
               }
               return [
-                ...prev.slice(-18),
+                ...prev.slice(-10),
                 {
                   id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                   speaker: payload.speaker === 'user' ? 'user' : 'model',
@@ -433,7 +438,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
             });
           } else if (payload.type === 'error') {
             voiceHasErrorRef.current = true;
-            setVoiceError(payload.message || 'Erreur vocale Gemini Live.');
+            setVoiceError('Session vocale temporairement indisponible.');
             stopVoiceSession(true);
           } else if (payload.type === 'closed') {
             stopVoiceSession(voiceHasErrorRef.current);
@@ -442,131 +447,333 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
 
         ws.onerror = () => {
           voiceHasErrorRef.current = true;
-          setVoiceError('Connexion WebSocket /live interrompue.');
+          setVoiceError('Connexion audio interrompue.');
           stopVoiceSession(true);
         };
 
         ws.onclose = () => {
           if (wsRef.current === ws) stopVoiceSession(voiceHasErrorRef.current);
         };
-      } catch (err: any) {
+      } catch {
         voiceHasErrorRef.current = true;
-        setVoiceError(err?.message || "Impossible d'accéder au microphone.");
+        setVoiceError('Accès au microphone refusé ou indisponible.');
         stopVoiceSession(true);
       }
     }, [voiceStatus, locationContext, scheduleAudioPlayback, stopVoiceSession]);
+
+    const handleOpenVoiceFullscreen = () => {
+      setVoiceOpen(true);
+      void startVoiceSession();
+    };
+
+    const handleExitVoiceFullscreen = () => {
+      stopVoiceSession();
+      setVoiceOpen(false);
+    };
 
     const quickPrompts = useMemo(() => {
       const place = locationContext.placeName || 'cette zone';
       return [
         {
-          label: 'Actualité sécheresse',
+          label: 'Sécheresse locale',
           prompt: `Quelles sont les dernières actualités hydrologiques et niveaux de sécheresse autour de ${place} ?`,
         },
         {
-          label: 'Barrages & cours d’eau',
+          label: 'Barrages proches',
           prompt: `Quels sont les principaux barrages, lacs, rivières ou stations hydrauliques à proximité de ${place} ?`,
         },
         {
-          label: 'Plan irrigation 7 jours',
+          label: 'Plan irrigation 7j',
           prompt: `Propose un plan concret de gestion et d'irrigation sur 7 jours adapté au bilan hydrique actuel de ${place}.`,
+        },
+        {
+          label: 'Stress des sols',
+          prompt: `Résume l'état hydrique des sols et les priorités terrain pour ${place}.`,
         },
       ];
     }, [locationContext.placeName]);
+
+    // Dedicated Fullscreen Mobile Live Voice Mode (hides bottom nav & eliminates form clutter)
+    if (voiceOpen) {
+      const liveStateLabel =
+        voiceStatus === 'connecting'
+          ? 'Analyse...'
+          : voiceStatus === 'live'
+          ? modelSpeaking
+            ? 'Réponse...'
+            : micMuted
+            ? 'Micro coupé'
+            : 'Écoute...'
+          : voiceStatus === 'error'
+          ? 'Micro indisponible'
+          : 'Prêt';
+
+      const liveSubLabel =
+        voiceStatus === 'connecting'
+          ? 'Connexion audio temps réel en cours'
+          : voiceStatus === 'live'
+          ? modelSpeaking
+            ? 'L’assistant hydrologique répond'
+            : micMuted
+            ? 'Appuyez sur Muet pour réactiver la voix'
+            : 'Parlez naturellement sur la zone analysée'
+          : voiceError || 'Appuyez sur Relancer pour démarrer la voix en direct';
+
+      const barMultipliers = [0.35, 0.65, 1.0, 0.78, 0.48, 0.88, 0.52];
+      const activeEnergy =
+        voiceStatus === 'live'
+          ? modelSpeaking
+            ? 0.72
+            : micMuted
+            ? 0.08
+            : Math.max(0.24, audioLevel)
+          : voiceStatus === 'connecting'
+          ? 0.42
+          : 0.1;
+
+      const recentTranscripts = voiceTranscripts.slice(-4);
+
+      return (
+        <section
+          aria-label="Mode Live Vocal plein écran"
+          data-testid="phone-live-voice-fullscreen"
+          className="fixed inset-0 z-[70] bg-gradient-to-b from-[#071124] via-[#050811] to-[#04070e] flex flex-col justify-between px-5 pt-[calc(18px+env(safe-area-inset-top))] pb-[calc(24px+env(safe-area-inset-bottom))] overflow-hidden"
+        >
+          {/* Minimal Top Context Strip */}
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-400 block">
+                Mode Live Vocal
+              </span>
+              <p className="text-xs text-slate-300 truncate mt-0.5">
+                {locationContext.placeName || 'AQUA-PULSE · Audio temps réel'}
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 ${
+                voiceStatus === 'live'
+                  ? modelSpeaking
+                    ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+                    : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                  : voiceStatus === 'connecting'
+                  ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                  : 'bg-white/[0.06] text-slate-300 border-white/15'
+              }`}
+            >
+              {liveStateLabel}
+            </span>
+          </div>
+
+          {/* Center Audio Visualizer + Live State + Short Readable Transcript */}
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-6 py-4">
+            <div
+              className="w-40 h-40 rounded-full bg-white/[0.04] border border-white/15 shadow-[0_0_60px_rgba(56,189,248,0.16)] flex items-center justify-center"
+              aria-hidden="true"
+            >
+              <div className="flex items-center justify-center gap-1.5 h-16">
+                {barMultipliers.map((mult, idx) => {
+                  const barPct = Math.max(16, Math.min(100, Math.round(activeEnergy * mult * 100)));
+                  return (
+                    <span
+                      key={idx}
+                      style={{ height: `${barPct}%` }}
+                      className={`w-2 rounded-full transition-[height,background-color] duration-150 ${
+                        voiceStatus === 'live'
+                          ? modelSpeaking
+                            ? 'bg-sky-400'
+                            : micMuted
+                            ? 'bg-slate-600'
+                            : 'bg-emerald-400'
+                          : voiceStatus === 'connecting'
+                          ? 'bg-amber-300'
+                          : 'bg-slate-600'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="text-center space-y-1 max-w-[300px]">
+              <h2 className="text-2xl font-bold text-white tracking-tight">{liveStateLabel}</h2>
+              <p className="text-xs text-slate-300 leading-relaxed">{liveSubLabel}</p>
+            </div>
+
+            {/* Short Readable Transcript Container */}
+            <div className="w-full max-w-sm rounded-2xl bg-white/[0.04] border border-white/[0.09] px-4 py-3 min-h-[96px] max-h-[168px] overflow-y-auto mobile-scroller">
+              {recentTranscripts.length > 0 ? (
+                <div className="space-y-2">
+                  {recentTranscripts.map((item) => (
+                    <p
+                      key={item.id}
+                      className={`text-[12.5px] leading-relaxed ${
+                        item.speaker === 'user' ? 'text-sky-200' : 'text-emerald-200'
+                      }`}
+                    >
+                      <span className="text-[10px] font-mono uppercase tracking-wider opacity-70 mr-1.5">
+                        {item.speaker === 'user' ? 'Vous' : 'IA'}
+                      </span>
+                      {item.text}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 text-center py-4">
+                  La transcription en direct s&apos;affichera ici.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Large Thumb-Friendly Controls: Muet & Quitter / Raccrocher */}
+          <div className="shrink-0 space-y-2.5 max-w-sm w-full mx-auto">
+            {voiceStatus === 'error' && (
+              <button
+                type="button"
+                onClick={() => void startVoiceSession()}
+                className="w-full min-h-[48px] rounded-2xl bg-sky-500 text-slate-950 font-semibold text-sm inline-flex items-center justify-center gap-2"
+              >
+                <MorphIcon icon={RotateCcw} size={16} reducedMotion="user" />
+                <span>Relancer la connexion vocale</span>
+              </button>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setMicMuted((m) => !m)}
+                disabled={voiceStatus === 'error'}
+                aria-pressed={micMuted}
+                aria-label={micMuted ? 'Activer le microphone' : 'Couper le microphone'}
+                className={`min-h-[56px] rounded-2xl border font-semibold text-sm inline-flex items-center justify-center gap-2 phi-transition disabled:opacity-40 ${
+                  micMuted
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-white/[0.08] border-white/15 text-white active:bg-white/15'
+                }`}
+              >
+                <MorphIcon icon={micMuted ? MicOff : Mic} size={19} reducedMotion="user" />
+                <span>{micMuted ? 'Activer' : 'Muet'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExitVoiceFullscreen}
+                data-testid="phone-voice-hangup-btn"
+                aria-label="Quitter et raccrocher le mode Live Vocal"
+                className="min-h-[56px] rounded-2xl bg-rose-500 active:bg-rose-400 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-950/50"
+              >
+                <MorphIcon icon={PhoneOff} size={19} reducedMotion="user" />
+                <span>Raccrocher</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      );
+    }
 
     return (
       <section
         aria-label="Assistant IA Mobile"
         className="h-full flex flex-col min-h-0 overflow-hidden bg-[#050811]"
       >
-        {/* Compact 2-Tab Segmented Control (Chat + Voice Live merged | Brief) */}
-        <div className="px-phi-3 pt-phi-2 pb-phi-2 border-b border-white/[0.07] shrink-0 space-y-phi-2">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.07]">
+        {/* Compact 2-Tab Segmented Control (Chat | Brief) + Direct Clear Button */}
+        <div className="px-3 pt-2 pb-2 border-b border-white/[0.07] shrink-0 flex items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Modes de l'Assistant Mobile"
+            className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]"
+          >
             <button
               type="button"
+              role="tab"
               onClick={() => setSubMode('chat')}
-              aria-pressed={subMode === 'chat'}
-              className={`h-9 rounded-lg text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition ${
+              aria-selected={subMode === 'chat'}
+              className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 px-2 min-w-0 phi-transition ${
                 subMode === 'chat'
                   ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
                   : 'text-slate-400'
               }`}
             >
-              <MorphIcon icon={MessageSquare} size={14} reducedMotion="user" />
+              <MorphIcon icon={MessageSquare} size={13} reducedMotion="user" />
               <span>Chat</span>
             </button>
             <button
               type="button"
+              role="tab"
               onClick={() => setSubMode('brief')}
-              aria-pressed={subMode === 'brief'}
-              className={`h-9 rounded-lg text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition ${
+              aria-selected={subMode === 'brief'}
+              className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 px-2 min-w-0 phi-transition ${
                 subMode === 'brief'
-                  ? 'bg-cyan-400/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                  ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
                   : 'text-slate-400'
               }`}
             >
-              <MorphIcon icon={Sparkles} size={14} reducedMotion="user" />
+              <MorphIcon icon={Sparkles} size={13} reducedMotion="user" />
               <span>Brief</span>
             </button>
           </div>
 
-          {/* Unified Engine Status + Clear Conversation (replaces the 4 separate mode buttons) */}
-          {subMode === 'chat' && messages.length > 0 && (
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-300/90">
-                <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
-                <span>Assistant unifié · Analyse, Search & Maps</span>
-              </span>
-              <button
-                type="button"
-                onClick={handleClearChat}
-                aria-label="Effacer la conversation"
-                className="h-7 px-2 rounded-lg bg-white/[0.05] text-[11px] text-slate-300 active:text-rose-300 inline-flex items-center gap-1 shrink-0"
-              >
-                <MorphIcon icon={Trash2} size={12} reducedMotion="user" />
-                <span>Nouveau</span>
-              </button>
-            </div>
+          {subMode === 'chat' && (
+            <button
+              type="button"
+              onClick={handleClearChat}
+              disabled={messages.length === 0 && !chatError}
+              aria-label="Effacer la conversation"
+              title="Effacer"
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.05] border border-white/[0.08] text-slate-300 active:text-rose-300 flex items-center justify-center shrink-0 disabled:opacity-35"
+            >
+              <MorphIcon icon={Trash2} size={15} reducedMotion="user" />
+            </button>
           )}
         </div>
 
-        {/* BODY — ONE SINGLE CLEAN SCROLLER (ZERO NESTED SCROLLBARS) */}
+        {/* BODY — MAXIMUM VERTICAL SPACE FOR MESSAGES OR STRUCTURED BRIEF */}
         {subMode === 'brief' ? (
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller p-phi-3">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3">
             <GemmaBriefView
               data={analysis}
               onReanalyze={onReanalyzeBrief}
               isLoading={briefLoading}
+              isPhone
             />
           </div>
         ) : (
           <>
             <div
               ref={threadRef}
-              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-phi-3 py-phi-3 space-y-3"
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3 space-y-3"
               aria-live="polite"
             >
-              {messages.length === 0 && !voiceOpen ? (
-                <div className="space-y-3">
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-phi-3 space-y-1">
-                    <p className="text-[13px] font-bold text-white">Copilote Hydrologique Gemini</p>
-                    <p className="text-[12px] text-slate-400 leading-relaxed">
-                      Posez vos questions par écrit ou lancez la voix en direct
-                      {locationContext.placeName ? ` pour ${locationContext.placeName}` : ''}.
+              {messages.length === 0 ? (
+                <div className="h-full flex flex-col justify-between gap-4 py-1">
+                  {/* Short Compact Intro Block */}
+                  <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] px-3.5 py-3 space-y-1">
+                    <p className="text-[13px] font-bold text-white">Copilote hydrologique</p>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Interrogez les données terrain{locationContext.placeName ? ` de ${locationContext.placeName}` : ''} ou démarrez le mode vocal.
                     </p>
                   </div>
-                  <div className="space-y-2">
-                    {quickPrompts.map((qp) => (
-                      <button
-                        key={qp.label}
-                        type="button"
-                        onClick={() => handleSendMessage(qp.prompt)}
-                        className="w-full text-left px-3.5 py-3 rounded-2xl bg-white/[0.04] active:bg-sky-400/15 border border-white/[0.08] text-[12px] text-slate-200 phi-transition"
-                      >
-                        <span className="font-semibold text-sky-300 block">{qp.label}</span>
-                        <span className="text-slate-400 line-clamp-1 mt-0.5">{qp.prompt}</span>
-                      </button>
-                    ))}
+
+                  {/* Compact Horizontally Scrollable Suggestion Chips pinned near thumb zone */}
+                  <div className="space-y-2 mt-auto">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 px-0.5 block">
+                      Suggestions rapides
+                    </span>
+                    <div
+                      className="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar pb-1"
+                      data-testid="mobile-chat-suggestions"
+                    >
+                      {quickPrompts.map((qp) => (
+                        <button
+                          key={qp.label}
+                          type="button"
+                          onClick={() => handleSendMessage(qp.prompt)}
+                          className="min-h-[38px] px-3 rounded-full bg-white/[0.05] active:bg-sky-400/20 border border-white/[0.1] text-xs font-medium text-sky-200 whitespace-nowrap shrink-0 phi-transition"
+                        >
+                          {qp.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -580,7 +787,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                     <div
                       className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${
                         msg.role === 'user'
-                          ? 'bg-sky-400/20 border border-sky-400/35 text-sky-50 whitespace-pre-wrap'
+                          ? 'bg-sky-400/20 border border-sky-400/40 text-sky-50 whitespace-pre-wrap'
                           : 'bg-white/[0.05] border border-white/[0.08] text-slate-100'
                       }`}
                     >
@@ -634,198 +841,59 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                 ))
               )}
 
-              {/* Inline Voice Live Panel when launched from the circular Voice Live icon */}
-              {voiceOpen && (
-                <div
-                  data-voice-live-panel="open"
-                  className="rounded-2xl bg-[#0a1222] border border-emerald-400/30 p-phi-3 space-y-3 phi-enter-up"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                          voiceStatus === 'live'
-                            ? 'bg-emerald-400 text-slate-950 animate-pulse'
-                            : 'bg-white text-slate-950'
-                        }`}
-                      >
-                        {voiceStatus === 'live' ? (
-                          <MorphIcon
-                            icon={modelSpeaking ? Volume2 : Radio}
-                            size={17}
-                            reducedMotion="user"
-                          />
-                        ) : (
-                          <VoiceLiveIcon size={18} />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-[12.5px] font-bold text-white truncate">
-                          Voix Live Gemini
-                        </h3>
-                        <p className="text-[11px] text-slate-400 truncate">
-                          {voiceStatus === 'live'
-                            ? modelSpeaking
-                              ? 'Assistant en train de parler...'
-                              : micMuted
-                              ? 'Microphone coupé'
-                              : 'Écoute active · Parlez naturellement'
-                            : voiceStatus === 'connecting'
-                            ? 'Connexion audio en cours...'
-                            : 'Audio bidirectionnel temps réel'}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopVoiceSession();
-                        setVoiceOpen(false);
-                      }}
-                      aria-label="Fermer la session vocale"
-                      className="w-8 h-8 rounded-xl bg-white/[0.06] text-slate-300 flex items-center justify-center shrink-0"
-                    >
-                      <MorphIcon icon={X} size={15} reducedMotion="user" />
-                    </button>
-                  </div>
-
-                  {voiceError && (
-                    <p
-                      role="alert"
-                      className="text-[12px] text-rose-200 bg-rose-500/15 border border-rose-500/35 rounded-xl px-3 py-2"
-                    >
-                      {voiceError}
-                    </p>
-                  )}
-
-                  {voiceTranscripts.length > 0 && (
-                    <div className="rounded-xl bg-[#050811]/80 border border-white/[0.07] p-2.5 max-h-40 overflow-y-auto mobile-scroller space-y-2">
-                      {voiceTranscripts.map((item) => (
-                        <div
-                          key={item.id}
-                          className={`text-[12px] leading-relaxed ${
-                            item.speaker === 'user' ? 'text-sky-200' : 'text-emerald-200'
-                          }`}
-                        >
-                          <span className="font-semibold uppercase text-[9.5px] tracking-wider opacity-75 mr-1.5">
-                            {item.speaker === 'user' ? 'Vous' : 'AQUA-PULSE'}
-                          </span>
-                          <span>{item.text}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2">
-                    {voiceStatus === 'idle' || voiceStatus === 'error' ? (
-                      <button
-                        type="button"
-                        onClick={() => void startVoiceSession()}
-                        className="flex-1 h-10 rounded-xl bg-white text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-2"
-                      >
-                        <VoiceLiveIcon size={16} />
-                        <span>Relancer la voix en direct</span>
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setMicMuted((m) => !m)}
-                          aria-label={micMuted ? 'Activer le microphone' : 'Couper le microphone'}
-                          className={`flex-1 h-10 rounded-xl font-semibold text-xs inline-flex items-center justify-center gap-1.5 border ${
-                            micMuted
-                              ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-                              : 'bg-white/[0.06] text-white border-white/10'
-                          }`}
-                        >
-                          <MorphIcon icon={micMuted ? MicOff : Mic} size={14} reducedMotion="user" />
-                          <span>{micMuted ? 'Micro coupé' : 'Micro actif'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            stopVoiceSession();
-                            setVoiceOpen(false);
-                          }}
-                          aria-label="Terminer la session vocale"
-                          className="h-10 px-3.5 rounded-xl bg-rose-500/20 text-rose-200 border border-rose-400/40 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
-                        >
-                          <MorphIcon icon={PhoneOff} size={14} reducedMotion="user" />
-                          <span>Raccrocher</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-
               {sending && (
                 <div className="flex items-center gap-2 text-xs text-sky-300 px-1 py-1">
                   <MorphIcon icon={Loader2} size={14} className="animate-spin" reducedMotion="user" />
-                  <span>Génération en cours...</span>
+                  <span>Analyse en cours...</span>
                 </div>
               )}
 
               {chatError && (
                 <div
                   role="alert"
-                  className="text-[12px] text-rose-200 bg-rose-500/15 border border-rose-500/35 rounded-2xl px-3.5 py-2.5 leading-relaxed"
+                  className="text-xs text-rose-200 bg-rose-500/15 border border-rose-500/40 rounded-xl px-3 py-2"
                 >
                   {chatError}
                 </div>
               )}
             </div>
 
-            {/* Pinned Native Mobile Chat Composer with Merged Circular Voice Live Icon */}
+            {/* Clear Input Bar: Direct Live Voice Button + Text Input + Always-Visible Send Button */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSendMessage();
               }}
-              className="shrink-0 px-phi-3 py-phi-2 bg-[#070b15] border-t border-white/[0.08] flex items-center gap-2"
+              className="shrink-0 px-3 py-2 bg-[#070b15] border-t border-white/[0.08] flex items-center gap-2"
             >
+              <button
+                type="button"
+                onClick={handleOpenVoiceFullscreen}
+                aria-label="Démarrer le mode Live Vocal"
+                data-testid="phone-launch-voice-btn"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 active:bg-emerald-500/25 flex items-center justify-center shrink-0"
+              >
+                <MorphIcon icon={Mic} size={18} reducedMotion="user" />
+              </button>
+
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Poser une question hydrologique..."
-                aria-label="Message pour l'assistant Gemini"
+                placeholder="Poser une question..."
+                aria-label="Message pour l'assistant IA"
                 disabled={sending}
-                className="flex-1 h-11 px-3.5 rounded-full bg-white/[0.05] border border-white/10 focus:border-sky-400/50 focus:outline-none text-[13px] text-white placeholder-slate-400 min-w-0"
+                className="flex-1 min-h-[44px] px-3.5 rounded-full bg-white/[0.05] border border-white/15 focus:border-sky-400/50 focus:outline-none text-[13px] text-white placeholder-slate-400 min-w-0"
               />
 
-              {input.trim() ? (
-                <button
-                  type="submit"
-                  disabled={sending}
-                  aria-label="Envoyer le message"
-                  className="h-11 w-11 rounded-full bg-sky-400 active:bg-sky-300 text-slate-950 flex items-center justify-center shrink-0 phi-transition disabled:opacity-40"
-                >
-                  <MorphIcon icon={Send} size={17} strokeWidth={2.2} reducedMotion="user" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (voiceStatus === 'live' || voiceStatus === 'connecting') {
-                      stopVoiceSession();
-                      setVoiceOpen(false);
-                    } else {
-                      setVoiceOpen(true);
-                      void startVoiceSession();
-                    }
-                  }}
-                  aria-label="Lancer la conversation Voix Live"
-                  title="Voix Live"
-                  className={`h-11 w-11 rounded-full flex items-center justify-center shrink-0 shadow-md phi-transition ${
-                    voiceStatus === 'live' || voiceStatus === 'connecting'
-                      ? 'bg-emerald-400 text-slate-950 ring-2 ring-emerald-400/40 animate-pulse'
-                      : 'bg-white text-slate-950 active:scale-95'
-                  }`}
-                >
-                  <VoiceLiveIcon size={22} />
-                </button>
-              )}
+              <button
+                type="submit"
+                disabled={sending || !input.trim()}
+                aria-label="Envoyer le message"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-sky-400 active:bg-sky-300 text-slate-950 flex items-center justify-center shrink-0 phi-transition disabled:opacity-40"
+              >
+                <MorphIcon icon={Send} size={17} strokeWidth={2.2} reducedMotion="user" />
+              </button>
             </form>
           </>
         )}

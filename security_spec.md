@@ -22,3 +22,5 @@
 10. **Immutable Field Tampering**: User A updates `/savedAnalyses/a1` modifying `createdAt` or `latitude`.
 11. **Value Poisoning / Buffer Overflow**: User A updates `/savedAnalyses/a1` setting `notes` to a 600-character string (`> 500`) or invalid `riskLevel: "SUPER"`.
 12. **Orphaned / Hijacked Subcollection Message**: User B creates `/chatSessions/sessionA/messages/m1` under User A's chat session or a non-existent session.
+13. **WatchedZone Array/Enum Poisoning**: User A creates `/watchedZones/w1` with `metric: "arbitrary"`, `aoiBbox` of length 20, or `lastSummary` > 240 chars.
+

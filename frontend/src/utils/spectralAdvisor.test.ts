@@ -225,14 +225,23 @@ test('recommendSpectralIndex suggests NDVI for healthy vegetation and NDMI for s
   assert.equal(recommendSpectralIndex(stressedVeg).index, 'NDMI');
 });
 
-test('getSpectralLegendSpec returns exact fullRange and thresholds for NDVI, NDWI, and unknown indices', () => {
+test('getSpectralLegendSpec returns exact fullRange, midLabel, meaning, and thresholds for NDVI, NDWI, WRI, NBR, and unknown indices', () => {
   const ndvi = getSpectralLegendSpec('NDVI');
   assert.equal(ndvi.fullRange, '-1.0 à +1.0');
+  assert.ok(ndvi.midLabel.length > 0 && ndvi.meaning.length > 0);
   assert.equal(ndvi.thresholds.length >= 3, true);
 
   const ndwi = getSpectralLegendSpec('NDWI');
   assert.equal(ndwi.fullRange, '-1.0 à +1.0');
   assert.ok(ndwi.thresholds.some((t) => t.label.includes('Eau libre')));
+
+  const wri = getSpectralLegendSpec('WRI');
+  assert.equal(wri.displayRange, '0.35 à 1.45');
+  assert.ok(wri.minLabel.includes('0.35'));
+
+  const nbr = getSpectralLegendSpec('NBR');
+  assert.equal(nbr.displayRange, '-0.35 à +0.65');
+  assert.ok(nbr.meaning.includes('Vert'));
 
   const custom = getSpectralLegendSpec('CUSTOM_WATER');
   assert.equal(custom.index, 'CUSTOM_WATER');

@@ -48,6 +48,8 @@ function round3(val: number): number {
   return Math.round(val * 1000) / 1000;
 }
 
+const POSITIVE_RATIO_RE = /^(WRI|RVI|SR|CIG|CIRE|CVI|MSR|MSR705|OCVI|RI4XS|BAI|BAIM|KNDVI)$/;
+
 export function classifySpectralIndexDomain(indexName: string): SpectralDomainMeta {
   const code = (indexName || 'NDWI').trim().toUpperCase();
 
@@ -63,12 +65,12 @@ export function classifySpectralIndexDomain(indexName: string): SpectralDomainMe
       labelFr: 'Hydrique & Humidité',
       accentColor: '#38bdf8',
       gradientId: 'spectralWaterGrad',
-      formulaHint: 'Couplage SMAP Surface/Racinaire & Pluie NASA POWER',
+      formulaHint: 'Proxy journalier SMAP Surface/Racinaire & Pluie NASA POWER',
     };
   }
 
   if (
-    /^(NDVI|EVI|EVI2|SAVI|MSAVI|OSAVI|GNDVI|ARVI|NDRE|VARI|GCI|LAI|RVI|DVI|IPVI|CIRE|CIG|MCARI|MTCI|TSAVI|WDVI|NGRDI|EXG)/.test(
+    /^(NDVI|KNDVI|EVI|EVI2|SAVI|MSAVI|OSAVI|GNDVI|ARVI|NDRE|VARI|GCI|LAI|RVI|SR|DVI|IPVI|CIRE|CIG|MCARI|MTCI|TSAVI|WDVI|NGRDI|EXG)/.test(
       code
     ) ||
     code.includes('VEG') ||
@@ -79,12 +81,12 @@ export function classifySpectralIndexDomain(indexName: string): SpectralDomainMe
       labelFr: 'Végétation & Biomasse',
       accentColor: '#34d399',
       gradientId: 'spectralVegGrad',
-      formulaHint: 'Couplage Humidité Racinaire, Rayonnement & Thermique',
+      formulaHint: 'Proxy journalier Humidité Racinaire, Rayonnement & Thermique',
     };
   }
 
   if (
-    /^(NBR|NBR2|BAI|BAIS2|CSI|MIRBI|NDBI|BSI|SI|TCI|VHI|LST|NDBAI|IBI|UI|EBBI|DBI)/.test(
+    /^(NBR|NBR2|BAI|BAIM|BAIS2|CSI|MIRBI|NDBI|BSI|SI|TCI|VHI|LST|NDBAI|IBI|UI|EBBI|DBI)/.test(
       code
     ) ||
     code.includes('BURN') ||
@@ -97,7 +99,7 @@ export function classifySpectralIndexDomain(indexName: string): SpectralDomainMe
       labelFr: 'Aridité & Stress Thermique',
       accentColor: '#f59e0b',
       gradientId: 'spectralThermalGrad',
-      formulaHint: 'Couplage Sécheresse Surface, Tmax & Rayonnement Solaire',
+      formulaHint: 'Proxy journalier Sécheresse Surface, Tmax & Rayonnement',
     };
   }
 
@@ -107,7 +109,7 @@ export function classifySpectralIndexDomain(indexName: string): SpectralDomainMe
       labelFr: 'Cryosphère & Neige',
       accentColor: '#93c5fd',
       gradientId: 'spectralSnowGrad',
-      formulaHint: 'Couplage Régime Thermique < 2 °C & Précipitations',
+      formulaHint: 'Proxy journalier Régime Thermique < 2 °C & Précipitations',
     };
   }
 
@@ -116,13 +118,14 @@ export function classifySpectralIndexDomain(indexName: string): SpectralDomainMe
     labelFr: 'Signature Spectrale Composite',
     accentColor: '#38bdf8',
     gradientId: 'spectralGeneralGrad',
-    formulaHint: 'Synthèse Radiative & Hydrique NASA POWER (30j)',
+    formulaHint: 'Proxy journalier Radiatif & Hydrique NASA POWER (30j)',
   };
 }
 
 /**
- * Computes a deterministic, physically grounded daily spectral index estimate in [-1, 1]
+ * Computes a deterministic, physically calibrated daily spectral index estimate
  * from NASA POWER daily agroclimatology observations (SMAP soil wetness, rainfall, Tmax, solar).
+ * Respects strictly non-negative domains for ratio & kernel indices (WRI, kNDVI, RVI, SR, BAI).
  */
 export function computeDailySpectralEstimate(
   point: NasaPoint,
@@ -145,12 +148,21 @@ export function computeDailySpectralEstimate(
   const heatNorm = temp !== null ? clamp((temp - 5) / 40, 0, 1) : 0.45;
   const solarNorm = solar !== null ? clamp(solar / 30, 0, 1) : 0.55;
 
-  // Slight deterministic index-specific calibration so distinct indices in the same family
-  // (e.g. NDWI vs MNDWI vs NDMI, or NDVI vs EVI vs SAVI) reflect their physical sensitivity.
   const upper = indexCode.trim().toUpperCase();
 
   if (category === 'water') {
-    const isMndwi = upper.startsWith('MNDWI') || upper.startsWith('AWEI');
+    if (upper === 'WRI') {
+      // Water Ratio Index (G+R)/(N+S1): strictly positive ratio (~0.35 arid land .. >1.0 open water)
+      const moisture = 0.60 * wTop + 0.40 * wRoot;
+      const raw = 0.42 + moisture * 0.90 + rainPulse * 0.16 - heatNorm * 0.10;
+      return round3(clamp(raw, 0.25, 1.85));
+    }
+    if (upper.startsWith('AWEI')) {
+      const moisture = 0.68 * wTop + 0.32 * wRoot;
+      const raw = (moisture - 0.52) * 2.4 + rainPulse * 0.35 - heatNorm * 0.18;
+      return round3(clamp(raw, -2.5, 0.85));
+    }
+    const isMndwi = upper.startsWith('MNDWI');
     const isNdmi = upper.startsWith('NDMI') || upper.startsWith('LSWI') || upper.startsWith('NMDI');
     const moisture = isNdmi
       ? 0.35 * wTop + 0.65 * wRoot
@@ -162,20 +174,32 @@ export function computeDailySpectralEstimate(
   }
 
   if (category === 'vegetation') {
-    const isEvi = upper.startsWith('EVI') || upper.startsWith('SAVI') || upper.startsWith('MSAVI');
-    // Optimal vegetation photosynthesis window peaks around 22-28 C and declines in extreme heat or freeze
     const thermalOpt = temp !== null ? clamp(1 - Math.abs(temp - 24) / 28, 0.1, 1) : 0.7;
     const vigor = 0.62 * wRoot + 0.22 * solarNorm + 0.16 * thermalOpt + rainPulse * 0.06;
-    const scale = isEvi ? 0.92 : 1.0;
-    const raw = (vigor * 1.28 - 0.34) * scale;
-    return round3(clamp(raw, -0.45, 0.92));
+    const ndviRaw = clamp(vigor * 1.28 - 0.34, -0.25, 0.92);
+
+    if (upper === 'KNDVI') {
+      // kNDVI = tanh(NDVI^2) is strictly in [0, 0.761]
+      return round3(clamp(Math.tanh(ndviRaw * ndviRaw), 0.0, 0.76));
+    }
+    if (['RVI', 'SR', 'CIG', 'CIRE', 'CVI', 'MSR', 'MSR705', 'OCVI', 'RI4XS'].includes(upper)) {
+      // Ratio indices are strictly > 0 (~0.7 .. 5.5)
+      const safeNdvi = clamp(ndviRaw, -0.15, 0.78);
+      const sr = (1 + safeNdvi) / Math.max(0.22, 1 - safeNdvi);
+      return round3(clamp(sr, 0.4, 6.5));
+    }
+    const isSoilAdj = upper.startsWith('EVI') || upper.startsWith('SAVI') || upper.startsWith('MSAVI');
+    return round3(clamp(isSoilAdj ? ndviRaw * 0.85 : ndviRaw, -0.45, 0.92));
   }
 
   if (category === 'burn_drought') {
-    const isNbr = upper.startsWith('NBR');
     const dryness = 1 - (0.65 * wTop + 0.35 * wRoot);
-    if (isNbr) {
-      // NBR is positive for healthy/moist terrain and negative for severe dryness/burn
+    if (upper === 'BAI' || upper === 'BAIM') {
+      // BAI is strictly non-negative (0 intact .. 60+ severe)
+      const raw = Math.max(0, (dryness - 0.25) * 48 + heatNorm * 18 - rainPulse * 12);
+      return round3(clamp(raw, 0, 80));
+    }
+    if (upper.startsWith('NBR') || upper === 'BAIS2') {
       const raw = (0.55 - dryness) * 1.25 + rainPulse * 0.14 - heatNorm * 0.16;
       return round3(clamp(raw, -0.9, 0.9));
     }
@@ -190,7 +214,6 @@ export function computeDailySpectralEstimate(
     return round3(clamp(raw, -0.85, 0.95));
   }
 
-  // General composite index
   const composite = 0.45 * wRoot + 0.35 * wTop + 0.2 * solarNorm - heatNorm * 0.12 + rainPulse * 0.12;
   return round3(clamp((composite - 0.42) * 1.35, -0.9, 0.9));
 }
@@ -236,11 +259,21 @@ export function buildSpectralTimeSeries(
     delta = round3(lastAvg - firstAvg);
   }
 
-  // Tight, calibrated Y-axis bounds with breathing room around observed values
-  const span = Math.max(0.18, max - min);
+  const isPositiveDomain = POSITIVE_RATIO_RE.test(cleanName);
+  const span = Math.max(isPositiveDomain && max > 2 ? 4 : 0.18, max - min);
   const pad = span * 0.22;
-  const yMin = Math.max(-1, Math.floor((min - pad) * 10) / 10);
-  const yMax = Math.min(1, Math.ceil((max + pad) * 10) / 10);
+  const rawMin = Math.floor((min - pad) * 10) / 10;
+  const rawMax = Math.ceil((max + pad) * 10) / 10;
+
+  const yMin = isPositiveDomain
+    ? Math.max(0, rawMin)
+    : cleanName.startsWith('AWEI')
+    ? Math.max(-3.5, rawMin)
+    : Math.max(-1, rawMin);
+  const yMax =
+    !isPositiveDomain && !cleanName.startsWith('AWEI') && max <= 1
+      ? Math.min(1, rawMax)
+      : rawMax;
 
   return {
     indexName: cleanName,
@@ -253,6 +286,6 @@ export function buildSpectralTimeSeries(
       mean,
       delta,
     },
-    yDomain: [yMin, yMax === yMin ? Math.min(1, yMin + 0.2) : yMax],
+    yDomain: [yMin, yMax <= yMin ? yMin + 0.2 : yMax],
   };
 }

@@ -22,10 +22,25 @@ export interface SpectralLegendSpec {
   fullRange: string;
   displayRange: string;
   minLabel: string;
+  midLabel: string;
   maxLabel: string;
+  meaning: string;
   gradient: string;
   thresholds: ThresholdStop[];
 }
+
+const YLGNBU_GRADIENT =
+  'linear-gradient(to right, #ffffd9, #edf8b1, #7fcdbb, #41b6c4, #225ea8, #081d58)';
+const RDYLGN_GRADIENT =
+  'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #66bd63, #006837)';
+const RDYLGN_REV_GRADIENT =
+  'linear-gradient(to right, #006837, #66bd63, #ffffbf, #f46d43, #a50026)';
+const RDYLBU_GRADIENT =
+  'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #74add1, #313695)';
+const PUBU_GRADIENT =
+  'linear-gradient(to right, #fff7fb, #d0d1e6, #74a9cf, #0570b0, #023858)';
+const YLORRD_GRADIENT =
+  'linear-gradient(to right, #ffffcc, #feb24c, #f03b20, #bd0026)';
 
 const WATER_NAME_RE =
   /\b(lac|lake|barrage|dam|r[eé]servoir|reservoir|oued|river|fleuve|rivi[eè]re|marais|wetland|lagune|estuaire|delta|canal|[eé]tang|pond|baie|bay|port|oasis|source)\b/i;
@@ -177,158 +192,244 @@ const LEGEND_SPECS: Record<string, SpectralLegendSpec> = {
     index: 'NDVI',
     title: 'Vigueur Végétale (Normalized Difference Vegetation)',
     fullRange: '-1.0 à +1.0',
-    displayRange: '-0.20 à +0.85',
-    minLabel: '-0.20 · Sol nu',
-    maxLabel: '+0.85 · Forêt dense',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #66bd63, #006837)',
+    displayRange: '-0.10 à +0.85',
+    minLabel: 'Sol nu (-0.10)',
+    midLabel: 'Épars (0.35)',
+    maxLabel: 'Dense (+0.85)',
+    meaning: 'Rouge = eau/sol nu · Jaune = végétation éparse · Vert = forêt dense',
+    gradient: RDYLGN_GRADIENT,
     thresholds: [
       { range: '< 0.00', label: 'Eau, ombre ou minéral', swatch: '#a50026' },
       { range: '0.00 – 0.20', label: 'Sol nu, sable ou bâti', swatch: '#f46d43' },
-      { range: '0.20 – 0.50', label: 'Végétation éparse / stress', swatch: '#ffffbf' },
+      { range: '0.20 – 0.50', label: 'Végétation éparse / culture', swatch: '#ffffbf' },
       { range: '> 0.50', label: 'Couvert végétal dense', swatch: '#006837' },
+    ],
+  },
+  KNDVI: {
+    index: 'kNDVI',
+    title: 'Végétation Non-Linéaire Noyau (Kernel NDVI)',
+    fullRange: '0.0 à +0.76',
+    displayRange: '0.00 à +0.45',
+    minLabel: 'Sol nu (0.00)',
+    midLabel: 'Modéré (0.20)',
+    maxLabel: 'Dense (+0.45)',
+    meaning: 'Rouge = sans chlorophylle · Jaune = modéré · Vert = couvert dense',
+    gradient: RDYLGN_GRADIENT,
+    thresholds: [
+      { range: '< 0.05', label: 'Eau, sol nu ou minéral', swatch: '#a50026' },
+      { range: '0.05 – 0.20', label: 'Végétation éparse', swatch: '#ffffbf' },
+      { range: '> 0.20', label: 'Forte activité chlorophyllienne', swatch: '#006837' },
     ],
   },
   NDWI: {
     index: 'NDWI',
     title: 'Eau de Surface (McFeeters Green - NIR)',
     fullRange: '-1.0 à +1.0',
-    displayRange: '-0.60 à +0.60',
-    minLabel: '-0.60 · Aride',
-    maxLabel: '+0.60 · Eau libre',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #74add1, #313695)',
+    displayRange: '-0.50 à +0.50',
+    minLabel: 'Sec (-0.50)',
+    midLabel: 'Humide (0.00)',
+    maxLabel: 'Eau (+0.50)',
+    meaning: 'Jaune = sol sec · Turquoise = sol saturé · Bleu foncé = eau libre',
+    gradient: YLGNBU_GRADIENT,
     thresholds: [
-      { range: '< -0.30', label: 'Sol sec, aride ou roche', swatch: '#a50026' },
-      { range: '-0.30 – 0.00', label: 'Couvert sec / urbain', swatch: '#f46d43' },
-      { range: '0.00 – 0.20', label: 'Sol saturé / zone humide', swatch: '#74add1' },
-      { range: '> 0.20', label: 'Eau libre (lac, barrage)', swatch: '#313695' },
+      { range: '< -0.20', label: 'Sol sec, végétation ou roche', swatch: '#edf8b1' },
+      { range: '-0.20 – 0.00', label: 'Berge humide / urbain', swatch: '#7fcdbb' },
+      { range: '0.00 – 0.20', label: 'Sol saturé / zone humide', swatch: '#41b6c4' },
+      { range: '> 0.20', label: 'Eau libre (lac, barrage)', swatch: '#081d58' },
     ],
   },
   MNDWI: {
     index: 'MNDWI',
     title: 'Eau Urbaine & Barrages (Green - SWIR1)',
     fullRange: '-1.0 à +1.0',
-    displayRange: '-0.60 à +0.60',
-    minLabel: '-0.60 · Bâti / Sec',
-    maxLabel: '+0.60 · Eau pure',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #74add1, #313695)',
+    displayRange: '-0.50 à +0.50',
+    minLabel: 'Sec (-0.50)',
+    midLabel: 'Humide (0.00)',
+    maxLabel: 'Eau (+0.50)',
+    meaning: 'Jaune = sol/bâti sec · Turquoise = zone humide · Bleu = plan d’eau',
+    gradient: YLGNBU_GRADIENT,
     thresholds: [
-      { range: '< 0.00', label: 'Bâti, sol sec ou végétation', swatch: '#f46d43' },
-      { range: '0.00 – 0.25', label: 'Zone humide ou vaseuse', swatch: '#74add1' },
-      { range: '> 0.25', label: 'Plan d’eau profond sans bruit urbain', swatch: '#313695' },
+      { range: '< 0.00', label: 'Bâti, sol sec ou végétation', swatch: '#edf8b1' },
+      { range: '0.00 – 0.25', label: 'Zone humide ou vaseuse', swatch: '#41b6c4' },
+      { range: '> 0.25', label: 'Plan d’eau profond sans bruit urbain', swatch: '#081d58' },
     ],
   },
   NDMI: {
     index: 'NDMI',
     title: 'Humidité Foliaire (NIR - SWIR1)',
     fullRange: '-1.0 à +1.0',
-    displayRange: '-0.60 à +0.60',
-    minLabel: '-0.60 · Stress sec',
-    maxLabel: '+0.60 · Hydraté',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #74add1, #313695)',
+    displayRange: '-0.40 à +0.55',
+    minLabel: 'Sec (-0.40)',
+    midLabel: 'Modéré (0.10)',
+    maxLabel: 'Hydraté (+0.55)',
+    meaning: 'Rouge = stress sec · Jaune = déficit · Bleu = végétation hydratée',
+    gradient: RDYLBU_GRADIENT,
     thresholds: [
       { range: '< -0.20', label: 'Sol nu ou stress hydrique sévère', swatch: '#a50026' },
       { range: '-0.20 – 0.10', label: 'Végétation en déficit hydrique', swatch: '#ffffbf' },
-      { range: '0.10 – 0.40', label: 'Canopée hydratée modérée', swatch: '#74add1' },
-      { range: '> 0.40', label: 'Forte teneur en eau foliaire', swatch: '#313695' },
+      { range: '0.10 – 0.35', label: 'Canopée hydratée modérée', swatch: '#74add1' },
+      { range: '> 0.35', label: 'Forte teneur en eau foliaire', swatch: '#313695' },
     ],
   },
   NBR: {
     index: 'NBR',
     title: 'Brûlures & Stress Thermique (NIR - SWIR2)',
     fullRange: '-1.0 à +1.0',
-    displayRange: '-0.50 à +0.60',
-    minLabel: '-0.50 · Sévère',
-    maxLabel: '+0.60 · Sain',
-    gradient: 'linear-gradient(to right, #000004, #57106e, #bc3754, #f98e09, #fcffa4)',
+    displayRange: '-0.35 à +0.65',
+    minLabel: 'Brûlé (-0.35)',
+    midLabel: 'Sec (0.15)',
+    maxLabel: 'Sain (+0.65)',
+    meaning: 'Rouge = brûlé ou sol nu · Jaune = sec · Vert = couvert sain intact',
+    gradient: RDYLGN_GRADIENT,
     thresholds: [
-      { range: '< -0.25', label: 'Surface fortement brûlée / nue', swatch: '#57106e' },
-      { range: '-0.25 – 0.10', label: 'Zone dégradée / sèche', swatch: '#bc3754' },
-      { range: '0.10 – 0.35', label: 'Couvert en régénération', swatch: '#f98e09' },
-      { range: '> 0.35', label: 'Végétation saine intacte', swatch: '#fcffa4' },
+      { range: '< -0.10', label: 'Surface brûlée ou sol nu sévère', swatch: '#a50026' },
+      { range: '-0.10 – 0.15', label: 'Zone sèche / stress thermique', swatch: '#f46d43' },
+      { range: '0.15 – 0.35', label: 'Couvert en régénération', swatch: '#ffffbf' },
+      { range: '> 0.35', label: 'Végétation saine intacte', swatch: '#006837' },
+    ],
+  },
+  BAI: {
+    index: 'BAI',
+    title: 'Indice de Zone Brûlée (Burn Area Index)',
+    fullRange: '0 à 150+',
+    displayRange: '0 à 60',
+    minLabel: 'Intact (0)',
+    midLabel: 'Modéré (30)',
+    maxLabel: 'Brûlé (60+)',
+    meaning: 'Jaune = couvert sain · Orange = stress modéré · Rouge = charbon / brûlé',
+    gradient: YLORRD_GRADIENT,
+    thresholds: [
+      { range: '< 15', label: 'Couvert sain / non brûlé', swatch: '#ffffcc' },
+      { range: '15 – 35', label: 'Stress thermique ou sol sombre', swatch: '#feb24c' },
+      { range: '> 35', label: 'Trace récente d’incendie', swatch: '#bd0026' },
     ],
   },
   BSI: {
     index: 'BSI',
     title: 'Indice de Sol Nu & Érosion (Bare Soil Index)',
     fullRange: '-1.0 à +1.0',
-    displayRange: '-0.50 à +0.60',
-    minLabel: '-0.50 · Couvert dense',
-    maxLabel: '+0.60 · Sol nu',
-    gradient: 'linear-gradient(to right, #440154, #3b528b, #21918c, #5ec962, #fde725)',
+    displayRange: '-0.35 à +0.40',
+    minLabel: 'Couvert (-0.35)',
+    midLabel: 'Épars (0.05)',
+    maxLabel: 'Sol nu (+0.40)',
+    meaning: 'Vert = couvert végétal · Jaune = transition · Rouge = sol nu / sable',
+    gradient: RDYLGN_REV_GRADIENT,
     thresholds: [
-      { range: '< -0.10', label: 'Eau ou végétation fermée', swatch: '#3b528b' },
-      { range: '-0.10 – 0.15', label: 'Transition sol / couvert épars', swatch: '#21918c' },
-      { range: '> 0.15', label: 'Sol nu, sable ou minéral exposé', swatch: '#fde725' },
+      { range: '< -0.10', label: 'Eau ou végétation fermée', swatch: '#006837' },
+      { range: '-0.10 – 0.15', label: 'Transition sol / couvert épars', swatch: '#ffffbf' },
+      { range: '> 0.15', label: 'Sol nu, sable ou minéral exposé', swatch: '#a50026' },
+    ],
+  },
+  NDBI: {
+    index: 'NDBI',
+    title: 'Indice de Bâti Urbain (Normalized Difference Built-up)',
+    fullRange: '-1.0 à +1.0',
+    displayRange: '-0.40 à +0.35',
+    minLabel: 'Végétal (-0.40)',
+    midLabel: 'Mixte (0.00)',
+    maxLabel: 'Bâti (+0.35)',
+    meaning: 'Vert = végétation/eau · Jaune = périurbain · Rouge = bâti dense',
+    gradient: RDYLGN_REV_GRADIENT,
+    thresholds: [
+      { range: '< -0.10', label: 'Végétation ou plan d’eau', swatch: '#006837' },
+      { range: '-0.10 – 0.10', label: 'Périurbain / sol mixte', swatch: '#ffffbf' },
+      { range: '> 0.10', label: 'Zones bâties et surfaces minérales', swatch: '#a50026' },
     ],
   },
   SAVI: {
     index: 'SAVI',
     title: 'Végétation Ajustée au Sol (L = 0.5)',
-    fullRange: '-1.5 à +1.5',
-    displayRange: '-0.20 à +0.85',
-    minLabel: '-0.20 · Sol nu',
-    maxLabel: '+0.85 · Dense',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #66bd63, #006837)',
+    fullRange: '-0.5 à +1.0',
+    displayRange: '-0.05 à +0.55',
+    minLabel: 'Sol nu (-0.05)',
+    midLabel: 'Épars (0.25)',
+    maxLabel: 'Dense (+0.55)',
+    meaning: 'Rouge = sol minéral · Jaune = culture éparse · Vert = couvert dense',
+    gradient: RDYLGN_GRADIENT,
     thresholds: [
-      { range: '< 0.10', label: 'Sol nu ou minéral dominant', swatch: '#f46d43' },
-      { range: '0.10 – 0.35', label: 'Culture éparse / semi-aride', swatch: '#ffffbf' },
-      { range: '> 0.35', label: 'Couvert végétal continu', swatch: '#006837' },
+      { range: '< 0.08', label: 'Sol nu ou minéral dominant', swatch: '#f46d43' },
+      { range: '0.08 – 0.30', label: 'Culture éparse / semi-aride', swatch: '#ffffbf' },
+      { range: '> 0.30', label: 'Couvert végétal continu', swatch: '#006837' },
     ],
   },
   EVI: {
     index: 'EVI',
     title: 'Végétation Améliorée (Enhanced Vegetation)',
-    fullRange: '-1.0 à +1.0',
-    displayRange: '-0.20 à +0.85',
-    minLabel: '-0.20 · Sol nu',
-    maxLabel: '+0.85 · Dense',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #66bd63, #006837)',
+    fullRange: '-0.5 à +1.0',
+    displayRange: '-0.05 à +0.65',
+    minLabel: 'Sol nu (-0.05)',
+    midLabel: 'Modéré (0.30)',
+    maxLabel: 'Dense (+0.65)',
+    meaning: 'Rouge = sol nu · Jaune = prairie/culture · Vert = biomasse forte',
+    gradient: RDYLGN_GRADIENT,
     thresholds: [
-      { range: '< 0.15', label: 'Sol nu ou surface minérale', swatch: '#f46d43' },
-      { range: '0.15 – 0.45', label: 'Prairie / culture modérée', swatch: '#ffffbf' },
-      { range: '> 0.45', label: 'Forte densité chlorophyllienne', swatch: '#006837' },
+      { range: '< 0.10', label: 'Sol nu ou surface minérale', swatch: '#f46d43' },
+      { range: '0.10 – 0.35', label: 'Prairie / culture modérée', swatch: '#ffffbf' },
+      { range: '> 0.35', label: 'Forte densité chlorophyllienne', swatch: '#006837' },
     ],
   },
   NDSI: {
     index: 'NDSI',
     title: 'Couverture Neige & Glace (Green - SWIR1)',
     fullRange: '-1.0 à +1.0',
-    displayRange: '-0.50 à +0.60',
-    minLabel: '-0.50 · Sans neige',
-    maxLabel: '+0.60 · Neige / Glace',
-    gradient: 'linear-gradient(to right, #440154, #3b528b, #21918c, #5ec962, #fde725)',
+    displayRange: '-0.40 à +0.65',
+    minLabel: 'Sans neige (-0.4)',
+    midLabel: 'Fonte (+0.15)',
+    maxLabel: 'Neige (+0.65)',
+    meaning: 'Blanc = roche/sol · Bleu ciel = fonte · Bleu foncé = neige/glace',
+    gradient: PUBU_GRADIENT,
     thresholds: [
-      { range: '< 0.20', label: 'Sol rocheux ou végétation', swatch: '#3b528b' },
-      { range: '0.20 – 0.40', label: 'Neige partielle / fonte', swatch: '#21918c' },
-      { range: '> 0.40', label: 'Couverture neigeuse / glaciaire', swatch: '#fde725' },
+      { range: '< 0.20', label: 'Sol rocheux ou végétation', swatch: '#d0d1e6' },
+      { range: '0.20 – 0.40', label: 'Neige partielle / fonte', swatch: '#74a9cf' },
+      { range: '> 0.40', label: 'Couverture neigeuse / glaciaire', swatch: '#023858' },
     ],
   },
-  AWEInsh: {
+  AWEINSH: {
     index: 'AWEInsh',
     title: 'Extraction Eau Sans Ombre (AWEI non-shadow)',
-    fullRange: '-2.0 à +2.0',
-    displayRange: '-0.60 à +0.60',
-    minLabel: '-0.60 · Terre sèche',
-    maxLabel: '+0.60 · Eau nette',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #74add1, #313695)',
+    fullRange: '-3.0 à +1.2',
+    displayRange: '-1.40 à +0.30',
+    minLabel: 'Aride (-1.4)',
+    midLabel: 'Seuil (0.0)',
+    maxLabel: 'Eau (+0.3)',
+    meaning: 'Jaune = sol sec · Turquoise = berge humide · Bleu = eau nette (>0)',
+    gradient: YLGNBU_GRADIENT,
     thresholds: [
-      { range: '< 0.00', label: 'Sol sec ou couverture terrestre', swatch: '#f46d43' },
-      { range: '0.00 – 0.25', label: 'Berge humide / faible profondeur', swatch: '#74add1' },
-      { range: '> 0.25', label: 'Plan d’eau libre confirmé', swatch: '#313695' },
+      { range: '< -0.25', label: 'Sol sec ou couverture terrestre', swatch: '#edf8b1' },
+      { range: '-0.25 – 0.00', label: 'Berge humide / transition', swatch: '#7fcdbb' },
+      { range: '> 0.00', label: 'Plan d’eau libre confirmé', swatch: '#081d58' },
+    ],
+  },
+  AWEISH: {
+    index: 'AWEIsh',
+    title: 'Extraction Eau Avec Ombre (AWEI shadow)',
+    fullRange: '-1.5 à +1.2',
+    displayRange: '-0.80 à +0.60',
+    minLabel: 'Aride (-0.8)',
+    midLabel: 'Seuil (0.0)',
+    maxLabel: 'Eau (+0.6)',
+    meaning: 'Jaune = sol sec · Turquoise = berge/ombre · Bleu = eau libre (>0)',
+    gradient: YLGNBU_GRADIENT,
+    thresholds: [
+      { range: '< -0.15', label: 'Sol sec ou minéral', swatch: '#edf8b1' },
+      { range: '-0.15 – 0.00', label: 'Zone humide ou ombragée', swatch: '#7fcdbb' },
+      { range: '> 0.00', label: 'Surface en eau libre', swatch: '#081d58' },
     ],
   },
   WRI: {
     index: 'WRI',
     title: 'Ratio Eau / Végétation-SWIR (Water Ratio Index)',
-    fullRange: '0.0 à +4.0',
-    displayRange: '-0.60 à +0.60',
-    minLabel: 'Bas · Sec',
-    maxLabel: 'Élevé · Eau',
-    gradient: 'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #74add1, #313695)',
+    fullRange: '0.2 à +3.0',
+    displayRange: '0.35 à 1.45',
+    minLabel: 'Sec (0.35)',
+    midLabel: 'Humide (0.90)',
+    maxLabel: 'Eau (>1.00)',
+    meaning: 'Jaune = sol/végétation · Turquoise = humide · Bleu = eau libre (>1.0)',
+    gradient: YLGNBU_GRADIENT,
     thresholds: [
-      { range: '< 0.80', label: 'Sol sec ou végétation terrestre', swatch: '#f46d43' },
-      { range: '0.80 – 1.00', label: 'Zone humide de transition', swatch: '#74add1' },
-      { range: '> 1.00', label: 'Surface en eau libre', swatch: '#313695' },
+      { range: '< 0.80', label: 'Sol sec ou végétation terrestre', swatch: '#edf8b1' },
+      { range: '0.80 – 1.00', label: 'Zone humide de transition', swatch: '#41b6c4' },
+      { range: '> 1.00', label: 'Surface en eau libre', swatch: '#081d58' },
     ],
   },
 };
@@ -338,47 +439,83 @@ export function getSpectralLegendSpec(
   liveTile?: LiveSpectralTile | null
 ): SpectralLegendSpec {
   const normalized = (indexCode || 'NDWI').trim();
+  // Only merge liveTile legend fields when liveTile strictly matches the requested indexCode
+  const matchedTile =
+    liveTile && liveTile.index.trim().toUpperCase() === normalized.toUpperCase()
+      ? liveTile
+      : null;
+
   const direct = LEGEND_SPECS[normalized] || LEGEND_SPECS[normalized.toUpperCase()];
   if (direct) {
     return {
       ...direct,
-      gradient: liveTile?.legend.gradient || direct.gradient,
+      gradient: matchedTile?.legend.gradient || direct.gradient,
+      fullRange: matchedTile?.legend.full_range || direct.fullRange,
+      displayRange: matchedTile?.legend.rescale
+        ? matchedTile.legend.rescale.replace(',', ' à ')
+        : direct.displayRange,
+      minLabel: matchedTile?.legend.left || direct.minLabel,
+      midLabel: matchedTile?.legend.mid || direct.midLabel,
+      maxLabel: matchedTile?.legend.right || direct.maxLabel,
+      meaning: matchedTile?.legend.meaning || direct.meaning,
     };
   }
 
-  const domain = (liveTile?.domain || '').toLowerCase();
+  const domain = (matchedTile?.domain || '').toLowerCase();
   if (domain === 'vegetation') {
+    const base = LEGEND_SPECS.NDVI;
     return {
-      ...LEGEND_SPECS.NDVI,
+      ...base,
       index: normalized,
-      title: liveTile?.long_name || `Indice Végétation (${normalized})`,
-      gradient: liveTile?.legend.gradient || LEGEND_SPECS.NDVI.gradient,
+      title: matchedTile?.long_name || `Indice Végétation (${normalized})`,
+      gradient: matchedTile?.legend.gradient || base.gradient,
+      fullRange: matchedTile?.legend.full_range || base.fullRange,
+      displayRange: matchedTile?.legend.rescale
+        ? matchedTile.legend.rescale.replace(',', ' à ')
+        : base.displayRange,
+      minLabel: matchedTile?.legend.left || base.minLabel,
+      midLabel: matchedTile?.legend.mid || base.midLabel,
+      maxLabel: matchedTile?.legend.right || base.maxLabel,
+      meaning: matchedTile?.legend.meaning || base.meaning,
     };
   }
 
   if (domain === 'burn') {
+    const base = LEGEND_SPECS.NBR;
     return {
-      ...LEGEND_SPECS.NBR,
+      ...base,
       index: normalized,
-      title: liveTile?.long_name || `Indice Thermique / Brûlure (${normalized})`,
-      gradient: liveTile?.legend.gradient || LEGEND_SPECS.NBR.gradient,
+      title: matchedTile?.long_name || `Indice Thermique / Brûlure (${normalized})`,
+      gradient: matchedTile?.legend.gradient || base.gradient,
+      fullRange: matchedTile?.legend.full_range || base.fullRange,
+      displayRange: matchedTile?.legend.rescale
+        ? matchedTile.legend.rescale.replace(',', ' à ')
+        : base.displayRange,
+      minLabel: matchedTile?.legend.left || base.minLabel,
+      midLabel: matchedTile?.legend.mid || base.midLabel,
+      maxLabel: matchedTile?.legend.right || base.maxLabel,
+      meaning: matchedTile?.legend.meaning || base.meaning,
     };
   }
 
   return {
     index: normalized,
-    title: liveTile?.long_name || `Indice Spectral (${normalized})`,
-    fullRange: '-1.0 à +1.0',
-    displayRange: '-0.60 à +0.60',
-    minLabel: liveTile?.legend.left || 'Valeur basse (-0.6)',
-    maxLabel: liveTile?.legend.right || 'Valeur élevée (+0.6)',
-    gradient:
-      liveTile?.legend.gradient ||
-      'linear-gradient(to right, #a50026, #f46d43, #ffffbf, #74add1, #313695)',
+    title: matchedTile?.long_name || `Indice Spectral (${normalized})`,
+    fullRange: matchedTile?.legend.full_range || '-1.0 à +1.0',
+    displayRange: matchedTile?.legend.rescale
+      ? matchedTile.legend.rescale.replace(',', ' à ')
+      : '-0.50 à +0.60',
+    minLabel: matchedTile?.legend.left || 'Bas (-0.50)',
+    midLabel: matchedTile?.legend.mid || 'Neutre (0.05)',
+    maxLabel: matchedTile?.legend.right || 'Élevé (+0.60)',
+    meaning:
+      matchedTile?.legend.meaning ||
+      'Jaune = faible réponse · Turquoise = modéré · Bleu = forte réponse',
+    gradient: matchedTile?.legend.gradient || YLGNBU_GRADIENT,
     thresholds: [
-      { range: '< -0.20', label: 'Réponse spectrale faible / sèche', swatch: '#a50026' },
-      { range: '-0.20 – 0.15', label: 'Zone intermédiaire de transition', swatch: '#ffffbf' },
-      { range: '> 0.15', label: 'Forte réponse du paramètre ciblé', swatch: '#313695' },
+      { range: 'Bas', label: 'Réponse spectrale faible / sèche', swatch: '#edf8b1' },
+      { range: 'Moyen', label: 'Zone intermédiaire de transition', swatch: '#41b6c4' },
+      { range: 'Élevé', label: 'Forte réponse du paramètre ciblé', swatch: '#081d58' },
     ],
   };
 }

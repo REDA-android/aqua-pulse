@@ -22,9 +22,11 @@ interface Props {
 }
 
 const TAB_TITLES: Record<StudioTab, string> = {
-  telemetry: 'Hydrique',
+  telemetry: 'Analyse Terrain',
   satellite: 'Satellite',
+  monitoring: 'Veille & AOI',
   catalog: 'Catalogue',
+  lab: 'Labo Science',
   assistant: 'Assistant IA',
 };
 

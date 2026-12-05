@@ -74,9 +74,15 @@
     font-variant-numeric: tabular-nums;
   }
 
-  :focus-visible {
+  :focus-visible:not(input):not(textarea):not(select) {
     outline: 2px solid var(--brand-accent) !important;
     outline-offset: 2px !important;
+  }
+
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
   }
 }
 
@@ -234,6 +240,17 @@
   overscroll-behavior-y: contain;
 }
 .mobile-scroller::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.no-scrollbar::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
@@ -453,4 +470,307 @@ html[data-perf-tier='lite'] .leaflet-control-attribution {
 html[data-perf-tier='lite'] .animate-ping,
 html[data-perf-tier='lite'] .animate-pulse {
   animation: none !important;
+}
+
+/* ==========================================================================
+   Glisse (Apple Liquid Glass) Dark-Oceanic Theme Tokens for AQUA-PULSE
+   ========================================================================== */
+:root[data-theme='dark'],
+[data-theme='dark'] {
+  --lg-foreground: #f8fafc;
+  --lg-muted: rgb(203 213 225 / 0.72);
+  --lg-fill: #0284c7;
+  --lg-on: #34d399;
+  --lg-destructive: #f43f5e;
+  --lg-ring: rgb(56 189 248 / 0.65);
+
+  /* Luminous deep-oceanic Liquid Glass surfaces tuned for live satellite imagery */
+  --lg-glass: rgb(11 20 38 / 0.56);
+  --lg-sidebar-glass: rgb(8 15 30 / 0.64);
+  --lg-glass-active: rgb(26 44 76 / 0.72);
+  --lg-glass-clear: rgb(15 23 42 / 0.3);
+  --lg-glass-clear-active: rgb(30 41 59 / 0.5);
+  --lg-edge: rgb(255 255 255 / 0.24);
+  --lg-surface: rgb(10 17 32 / 0.86);
+  --lg-surface-edge: rgb(255 255 255 / 0.22);
+  --lg-shadow: rgb(2 6 18 / 0.62);
+  --lg-drop: rgb(2 6 18 / 0.44);
+  --lg-rim-shine: 0.28;
+  --lg-blur: 14px;
+  --lg-saturate: 1.8;
+
+  /* Controls & Fields (SearchField, Select, SegmentedControl, TabBar) */
+  --lg-field-glass: rgb(12 22 42 / 0.52);
+  --lg-field-glass-active: rgb(24 40 70 / 0.68);
+  --lg-field-saturate: 1.8;
+  --lg-field-gain: 1.06;
+  --lg-field-shine: 0.28;
+  --lg-field-outline: rgb(255 255 255 / 0.2);
+  --lg-field-shade: rgb(2 6 18 / 0.42);
+  --lg-placeholder: rgb(148 163 184 / 0.88);
+  --lg-input-clear: rgb(203 213 225 / 0.8);
+
+  /* Nested glass inside panels */
+  --lg-within: rgb(255 255 255 / 0.085);
+  --lg-within-active: rgb(255 255 255 / 0.16);
+
+  /* TabBar & SegmentedControl liquid lens */
+  --lg-tab-well: rgb(3 7 18 / 0.44);
+  --lg-tab-selection: rgb(56 189 248 / 0.2);
+  --lg-tab-vivid: #7dd3fc 35%;
+  --lg-segment-track: rgb(5 10 22 / 0.48);
+  --lg-segment-thumb: rgb(56 189 248 / 0.3);
+  --lg-segment-label: #f8fafc;
+  --lg-segment-lens: rgb(56 189 248 / 0.16);
+  --lg-track: rgb(148 163 184 / 0.34);
+  --lg-rail: rgb(255 255 255 / 0.16);
+}
+
+/* Refractive Optical Liquid Glass Surfaces (SDF + Fresnel Specular Rim) */
+.aq-liquid-surface {
+  isolation: isolate;
+  box-shadow:
+    0 20px 44px -16px rgba(2, 6, 18, 0.72),
+    0 6px 18px -8px rgba(2, 6, 18, 0.45);
+}
+
+.aq-liquid-backdrop {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(125% 90% at 12% 0%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 38%, transparent 72%),
+    linear-gradient(160deg, rgba(16, 29, 54, 0.48) 0%, rgba(9, 17, 34, 0.56) 54%, rgba(6, 11, 24, 0.66) 100%);
+}
+
+.aq-liquid-surface[data-liquid-glass='elevated'] > .aq-liquid-backdrop {
+  background:
+    radial-gradient(125% 90% at 12% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 40%, transparent 72%),
+    linear-gradient(160deg, rgba(14, 26, 48, 0.62) 0%, rgba(8, 15, 30, 0.72) 56%, rgba(5, 10, 22, 0.8) 100%);
+}
+
+.aq-liquid-surface[data-liquid-glass='subtle'] > .aq-liquid-backdrop {
+  background:
+    radial-gradient(125% 90% at 14% 0%, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 42%, transparent 72%),
+    linear-gradient(160deg, rgba(14, 24, 44, 0.36) 0%, rgba(8, 14, 28, 0.46) 56%, rgba(5, 10, 22, 0.54) 100%);
+}
+
+.aq-liquid-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    280px circle at var(--lg-mx, 18%) var(--lg-my, 10%),
+    rgba(255, 255, 255, 0.14),
+    rgba(125, 211, 252, 0.05) 42%,
+    transparent 74%
+  );
+  box-shadow:
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.4),
+    inset 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1.25px 0.75px rgba(125, 211, 252, 0.22),
+    inset -1px 0 0 rgba(125, 211, 252, 0.12),
+    0 0 0 0.75px rgba(255, 255, 255, 0.2);
+}
+
+html[data-perf-tier='lite'] .aq-liquid-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(8, 13, 25, 0.92) !important;
+}
+
+/* Glisse Glass Panel Containers */
+.aq-glass-panel.lg-glass {
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(125, 211, 252, 0.16),
+    0 18px 40px -14px rgba(0, 0, 0, 0.7);
+}
+
+/* Container-query inline-size host so Glisse --lg-tab-width matches 100% of container width */
+.aq-cqi-host {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Full-width Glisse TabBar for Studio Dock & Tablet Panel (5 tabs, native concentric capsule) */
+.aq-dock-tabbar.lg-tab-bar {
+  --lg-tab-width: calc((100cqi - 8px) / 5);
+  --lg-tab-height: 48px;
+  --lg-tab-inset: 4px;
+  --lg-lens-grow-x: 14px;
+  --lg-lens-grow-y: 10px;
+}
+
+.aq-dock-tabbar.lg-tab-bar :is(.lg-tab, .lg-tab-copy) {
+  font-size: 9.5px;
+  font-weight: 600;
+  gap: 2px;
+}
+
+.aq-dock-tabbar.lg-tab-bar .lg-tab-icon > svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Full-width Glisse TabBar for Phone Bottom Bar (5 tabs, native concentric capsule) */
+.aq-phone-tabbar.lg-tab-bar {
+  --lg-tab-width: calc((100cqi - 8px) / 5);
+  --lg-tab-height: 48px;
+  --lg-tab-inset: 4px;
+  --lg-lens-grow-x: 12px;
+  --lg-lens-grow-y: 10px;
+}
+
+.aq-phone-tabbar.lg-tab-bar :is(.lg-tab, .lg-tab-copy) {
+  font-size: 9.5px;
+  font-weight: 600;
+  gap: 2px;
+}
+
+.aq-phone-tabbar.lg-tab-bar .lg-tab-icon {
+  overflow: visible;
+}
+
+.aq-phone-tabbar.lg-tab-bar .lg-tab-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Full-width 2-option & 3-option Glisse SegmentedControl */
+.aq-seg-full.lg-segmented {
+  --lg-tab-width: 50cqi;
+  --lg-tab-height: 30px;
+  --lg-lens-grow-x: 14px;
+  --lg-lens-grow-y: 10px;
+}
+
+.aq-seg-3.lg-segmented {
+  --lg-tab-width: calc(100cqi / 3);
+  --lg-tab-height: 32px;
+  --lg-lens-grow-x: 12px;
+  --lg-lens-grow-y: 8px;
+}
+
+.aq-seg-full.lg-segmented :is(.lg-tab, .lg-tab-copy),
+.aq-seg-3.lg-segmented :is(.lg-tab, .lg-tab-copy) {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+/* Compact Basemap Glisse SegmentedControl on Map HUD */
+.aq-seg-basemap.lg-segmented {
+  --lg-tab-width: 88px;
+  --lg-tab-height: 28px;
+  --lg-lens-grow-x: 14px;
+  --lg-lens-grow-y: 10px;
+}
+
+.aq-seg-basemap.lg-segmented :is(.lg-tab, .lg-tab-copy) {
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Full-width Glisse SearchField & Select inside panels */
+.aq-glisse-field.lg-input,
+.aq-glisse-select.lg-select {
+  width: 100%;
+  font-size: 12px;
+}
+
+.aq-glisse-select.lg-select select {
+  width: 100%;
+  font-size: 12px;
+  background-color: transparent;
+}
+
+.aq-glisse-select.lg-select select option {
+  background-color: #091020;
+  color: #f1f5f9;
+}
+
+/* Crisp Glisse Buttons with nowrap text */
+.aq-glisse-btn.lg-button {
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* Full-width Glisse Slider */
+.aq-glisse-slider.lg-slider {
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: none;
+}
+
+/* Ensure Glisse glass respects hardware lite mode */
+html[data-perf-tier='lite'] .lg-glass {
+  --lg-blur: 0px;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Mobile-Only Spatial Splash Screen Animations (GPU compositor transform & opacity only) */
+@keyframes aqSplashEmblemIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes aqSplashRipple {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes aqSplashProgress {
+  0% {
+    transform: scaleX(0.08);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.aq-splash-emblem {
+  animation: aqSplashEmblemIn 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.aq-splash-ripple {
+  animation: aqSplashRipple 1600ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.aq-splash-progress-fill {
+  transform-origin: left center;
+  animation: aqSplashProgress 1450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aq-splash-emblem,
+  .aq-splash-ripple,
+  .aq-splash-progress-fill {
+    animation: none !important;
+  }
 }

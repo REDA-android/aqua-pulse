@@ -7,7 +7,7 @@ export type InlineToken =
 export type MarkdownBlock =
   | { type: 'heading'; level: 1 | 2 | 3; tokens: InlineToken[] }
   | { type: 'bullet-list'; items: InlineToken[][] }
-  | { type: 'ordered-list'; items: InlineToken[][] }
+  | { type: 'ordered-list'; start: number; numbers: number[]; items: InlineToken[][] }
   | { type: 'paragraph'; tokens: InlineToken[] };
 
 /**
@@ -55,6 +55,7 @@ export function parseMarkdownBlocks(rawText: string): MarkdownBlock[] {
   let paragraphLines: string[] = [];
   let bulletItems: InlineToken[][] = [];
   let orderedItems: InlineToken[][] = [];
+  let orderedNumbers: number[] = [];
 
   const flushParagraph = () => {
     if (paragraphLines.length === 0) return;
@@ -73,8 +74,14 @@ export function parseMarkdownBlocks(rawText: string): MarkdownBlock[] {
 
   const flushOrdered = () => {
     if (orderedItems.length === 0) return;
-    blocks.push({ type: 'ordered-list', items: orderedItems });
+    blocks.push({
+      type: 'ordered-list',
+      start: orderedNumbers[0] ?? 1,
+      numbers: orderedNumbers,
+      items: orderedItems,
+    });
     orderedItems = [];
+    orderedNumbers = [];
   };
 
   const flushAll = () => {
@@ -113,12 +120,14 @@ export function parseMarkdownBlocks(rawText: string): MarkdownBlock[] {
       continue;
     }
 
-    // Ordered list items: 1. item
-    const orderedMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+    // Ordered list items: 1. item, 2. item, 3) item
+    const orderedMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
     if (orderedMatch) {
       flushParagraph();
       flushBullets();
-      orderedItems.push(parseInlineMarkdown(orderedMatch[1].trim()));
+      const parsedNum = Number.parseInt(orderedMatch[1], 10);
+      orderedNumbers.push(Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : orderedItems.length + 1);
+      orderedItems.push(parseInlineMarkdown(orderedMatch[2].trim()));
       continue;
     }
 

@@ -1,21 +1,28 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Button } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
+import { LiquidGlassSurface } from './components/LiquidGlassSurface';
 import {
   Droplets,
   Loader2,
   AlertTriangle,
   Activity,
+  BellRing,
   Satellite,
   Database,
   MapPin,
   X,
   MessageSquare,
+  FlaskConical,
   LogIn,
   LogOut,
 } from 'lucide';
 import {
   AnalysisResponse,
+  AoiDrawMode,
+  AoiPolygon,
   BasemapId,
+  BiDateCompareState,
   GeeDatasetItem,
   GeeExecutionResult,
   GeocodeResult,
@@ -25,8 +32,13 @@ import {
   SoilMoistureParam,
   SpectralIndexItem,
   StudioTab,
+  WatchedZoneDoc,
+  WatchMetric,
+  WatchOperator,
+  WatchSeverity,
 } from './types';
 import {
+  evaluateWatchZonesApi,
   executeGeeScript,
   fetchEarthScience,
   fetchGemmaBrief,
@@ -42,6 +54,9 @@ import {
   parseGeoFilesFallback,
   pickGeoFolderNative,
 } from './services/localGeoLoader';
+import { parseGeoJsonToAoi } from './utils/aoiGeometry';
+import { countActiveTriggeredAlerts } from './utils/watchlistStore';
+import type { MonitoringSubTab } from './components/MonitoringView';
 import { MapCanvas } from './components/MapCanvas';
 
 const TelemetryView = React.lazy(() =>
@@ -53,8 +68,14 @@ const SatelliteView = React.lazy(() =>
 const CatalogView = React.lazy(() =>
   import('./components/CatalogView').then((m) => ({ default: m.CatalogView }))
 );
+const ScienceLabView = React.lazy(() =>
+  import('./components/ScienceLabView').then((m) => ({ default: m.ScienceLabView }))
+);
 const AssistantView = React.lazy(() =>
   import('./components/AssistantView').then((m) => ({ default: m.AssistantView }))
+);
+const MonitoringView = React.lazy(() =>
+  import('./components/MonitoringView').then((m) => ({ default: m.MonitoringView }))
 );
 const PhoneShell = React.lazy(() =>
   import('./components/phone/PhoneShell').then((m) => ({ default: m.PhoneShell }))
@@ -77,6 +98,8 @@ import {
 } from './utils/viewportLayout';
 import { pickDefaultCompareIndex } from './utils/spectralCompare';
 import type { SpectralScope } from './utils/spectralAdvisor';
+import { shouldShowMobileSplashOnInit } from './utils/mobileIntro';
+import { PhoneIntroOverlay } from './components/phone/PhoneIntroOverlay';
 
 export const App: React.FC = () => {
   const {
@@ -84,11 +107,19 @@ export const App: React.FC = () => {
     authBusy,
     authError,
     savedAnalyses,
+    curatedItems,
+    watchedZones,
     clearAuthError,
     signInWithGoogle,
     signOutUser,
     saveAnalysis,
     removeSavedAnalysis,
+    saveCuratedItem,
+    removeCuratedItem,
+    saveWatchedZone,
+    toggleWatchedZone,
+    applyWatchedZoneEvaluations,
+    removeWatchedZone,
   } = useFirebaseAuth();
 
   // Google Maps Platform Demo Key quota banner state
@@ -112,8 +143,42 @@ export const App: React.FC = () => {
   const viewport = useViewportLayout();
   const [sheetDetent, setSheetDetent] = useState<SheetDetent>('compact');
   const [phoneBasemapPickerOpen, setPhoneBasemapPickerOpen] = useState(false);
+  const [phoneTerrain3D, setPhoneTerrain3D] = useState(false);
+  const [phoneTilt3D, setPhoneTilt3D] = useState(true);
+  const [phoneResetNorthSeq, setPhoneResetNorthSeq] = useState(0);
+  const [phoneRecenterSeq, setPhoneRecenterSeq] = useState(0);
+  const [phoneVoiceFullscreen, setPhoneVoiceFullscreen] = useState(false);
+  const [mobileSplashOpen, setMobileSplashOpen] = useState<boolean>(() =>
+    shouldShowMobileSplashOnInit({
+      isPhone: viewport.isPhone,
+      search: typeof window !== 'undefined' ? window.location.search : '',
+    })
+  );
+  const prevIsPhoneRef = useRef<boolean>(viewport.isPhone);
   const [landscapeSplitMode, setLandscapeSplitMode] = useState<LandscapeSplitMode>('map-major');
   const landscapeSplit = computeLandscapeSplit(landscapeSplitMode);
+
+  // Show splash when entering phone viewport from desktop/tablet; always hide above 768px
+  useEffect(() => {
+    const wasPhone = prevIsPhoneRef.current;
+    prevIsPhoneRef.current = viewport.isPhone;
+    if (!viewport.isPhone) {
+      setMobileSplashOpen(false);
+      return;
+    }
+    if (!wasPhone) {
+      setMobileSplashOpen(
+        shouldShowMobileSplashOnInit({
+          isPhone: true,
+          search: typeof window !== 'undefined' ? window.location.search : '',
+        })
+      );
+    }
+  }, [viewport.isPhone]);
+
+  const handleCompleteMobileSplash = useCallback(() => {
+    setMobileSplashOpen(false);
+  }, []);
 
   // Studio dock & tabs
   const [dockOpen, setDockOpen] = useState(false);
@@ -121,7 +186,8 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<StudioTab>('telemetry');
 
   // Map & live satellite overlays
-  const [basemap, setBasemap] = useState<BasemapId>('sentinel2');
+  const [basemap, setBasemap] = useState<BasemapId>('esri');
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [overlayMode, setOverlayMode] = useState<MapOverlayMode>('none');
   const [opacity, setOpacity] = useState<number>(0.78);
 
@@ -133,6 +199,7 @@ export const App: React.FC = () => {
   const [spectralError, setSpectralError] = useState<string | null>(null);
   const [spectralScope, setSpectralScope] = useState<SpectralScope>('map');
   const [spectralScopeSeq, setSpectralScopeSeq] = useState(0);
+  const [spectralApplySeq, setSpectralApplySeq] = useState(0);
 
   // Executable GEE Engine state
   const [geeExecution, setGeeExecution] = useState<GeeExecutionResult | null>(null);
@@ -152,6 +219,18 @@ export const App: React.FC = () => {
   const [soilHeatmapLoading, setSoilHeatmapLoading] = useState(false);
   const [soilHeatmapError, setSoilHeatmapError] = useState<string | null>(null);
   const [soilHeatmapParam, setSoilHeatmapParam] = useState<SoilMoistureParam>('GWETTOP');
+
+  // Veille / Monitoring state: Multi-date Bi-Date compare, AOI polygons, Threshold alerts
+  const [monitoringSubTab, setMonitoringSubTab] = useState<MonitoringSubTab>('series');
+  const [aoiDrawMode, setAoiDrawMode] = useState<AoiDrawMode>('none');
+  const [activeAoi, setActiveAoi] = useState<AoiPolygon | null>(null);
+  const [biDateCompare, setBiDateCompare] = useState<BiDateCompareState | null>(null);
+  const [evaluatingAlerts, setEvaluatingAlerts] = useState(false);
+  const [autoPollMinutes, setAutoPollMinutes] = useState<number>(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return 0;
+    const saved = Number(window.localStorage.getItem('aqua_pulse_watch_poll_mins') || '0');
+    return [0, 5, 15].includes(saved) ? saved : 0;
+  });
 
   // Search, GPS & Local GeoJSON folder state
   const [query, setQuery] = useState('');
@@ -182,43 +261,73 @@ export const App: React.FC = () => {
     [spectralScope, selectedCoords]
   );
 
-  const loadSpectralTileFor = useCallback(async (lat: number, lon: number, indexCode: string) => {
-    setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
-    setActiveSpectralIndex(indexCode);
-    setApplyingIndex(indexCode);
-    setSpectralLoading(true);
-    setSpectralError(null);
-    try {
-      const tile = await fetchLiveSpectralTile({ lat, lon, index: indexCode });
-      setSpectralTile(tile);
+  const spectralReqIdRef = useRef(0);
+  const loadSpectralTileFor = useCallback(
+    async (lat: number, lon: number, indexCode: string, scopeOverride?: SpectralScope) => {
+      const reqId = ++spectralReqIdRef.current;
+      const scope = scopeOverride ?? spectralScope;
+      setActiveSpectralIndex(indexCode);
+      setApplyingIndex(indexCode);
+      // Clear any previous mismatched index immediately so it never overlays/bleeds while loading
+      setSpectralTile((prev) =>
+        prev && prev.index.trim().toUpperCase() === indexCode.trim().toUpperCase() ? prev : null
+      );
       setOverlayMode('spectral');
-    } catch (err: any) {
-      const msg = err.message || 'Impossible de calculer cette couche Sentinel-2.';
-      setSpectralError(msg);
-      setError(msg);
-    } finally {
-      setSpectralLoading(false);
-      setApplyingIndex(null);
-    }
-  }, []);
+      setSpectralLoading(true);
+      setSpectralError(null);
+      try {
+        const tile = await fetchLiveSpectralTile({ lat, lon, index: indexCode, scope });
+        if (spectralReqIdRef.current !== reqId) return;
+        setSpectralTile(tile);
+        setOverlayMode('spectral');
+      } catch (err: any) {
+        if (spectralReqIdRef.current !== reqId) return;
+        const msg = err.message || 'Impossible de calculer cet indice spectral.';
+        // Never leave a stale/other index painted on the map when an index cannot be computed
+        setSpectralTile(null);
+        setOverlayMode('none');
+        setSpectralError(msg);
+        setError(msg);
+      } finally {
+        if (spectralReqIdRef.current === reqId) {
+          setSpectralLoading(false);
+          setApplyingIndex(null);
+        }
+      }
+    },
+    [spectralScope]
+  );
 
-  const loadCompareRightTileFor = useCallback(async (lat: number, lon: number, indexCode: string) => {
-    setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
-    setCompareRightIndex(indexCode);
-    setCompareRightLoading(true);
-    setCompareRightError(null);
-    try {
-      const tile = await fetchLiveSpectralTile({ lat, lon, index: indexCode });
-      setCompareRightTile(tile);
-      setOverlayMode('spectral');
-    } catch (err: any) {
-      const msg = err.message || 'Impossible de calculer la couche de comparaison Sentinel-2.';
-      setCompareRightError(msg);
-      setError(msg);
-    } finally {
-      setCompareRightLoading(false);
-    }
-  }, []);
+  const compareRightReqIdRef = useRef(0);
+  const loadCompareRightTileFor = useCallback(
+    async (lat: number, lon: number, indexCode: string, scopeOverride?: SpectralScope) => {
+      const reqId = ++compareRightReqIdRef.current;
+      const scope = scopeOverride ?? spectralScope;
+      setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
+      setCompareRightIndex(indexCode);
+      setCompareRightTile((prev) =>
+        prev && prev.index.trim().toUpperCase() === indexCode.trim().toUpperCase() ? prev : null
+      );
+      setCompareRightLoading(true);
+      setCompareRightError(null);
+      try {
+        const tile = await fetchLiveSpectralTile({ lat, lon, index: indexCode, scope });
+        if (compareRightReqIdRef.current !== reqId) return;
+        setCompareRightTile(tile);
+        setOverlayMode('spectral');
+      } catch (err: any) {
+        if (compareRightReqIdRef.current !== reqId) return;
+        const msg = err.message || 'Impossible de calculer la couche de comparaison Sentinel-2.';
+        setCompareRightError(msg);
+        setError(msg);
+      } finally {
+        if (compareRightReqIdRef.current === reqId) {
+          setCompareRightLoading(false);
+        }
+      }
+    },
+    [spectralScope]
+  );
 
   const soilHeatmapReqIdRef = useRef(0);
   const loadSoilHeatmapFor = useCallback(
@@ -270,7 +379,6 @@ export const App: React.FC = () => {
 
         setAnalysis(res);
         setActiveTab('telemetry');
-        setOverlayMode((prev) => (prev === 'none' ? 'smap' : prev));
         if (overlayMode === 'spectral' || compareMode) {
           loadSpectralTileFor(lat, lon, targetIdx);
         }
@@ -352,23 +460,29 @@ export const App: React.FC = () => {
     [executeAnalysis]
   );
 
+  const needsLiveCenterSync =
+    (activeTab === 'satellite' || activeTab === 'assistant' || activeTab === 'monitoring') &&
+    (viewport.isDesktopShell
+      ? dockOpen
+      : viewport.isPhone
+      ? sheetDetent !== 'compact'
+      : landscapeSplitMode !== 'map-only');
+  const needsLiveCenterSyncRef = useRef(needsLiveCenterSync);
+  needsLiveCenterSyncRef.current = needsLiveCenterSync;
+
   const handleMapCenterChange = useCallback((lat: number, lon: number) => {
     mapCenterRef.current = { lat, lon };
+    if (needsLiveCenterSyncRef.current) {
+      setMapCenter({ lat, lon });
+    }
   }, []);
 
   // Sync mapCenter state only when a view that displays coordinates (Satellite GEE script / Assistant) is opened
   useEffect(() => {
-    const needsCenter =
-      (activeTab === 'satellite' || activeTab === 'assistant') &&
-      (viewport.isDesktopShell
-        ? dockOpen
-        : viewport.isPhone
-        ? sheetDetent !== 'compact'
-        : landscapeSplitMode !== 'map-only');
-    if (needsCenter) {
+    if (needsLiveCenterSync) {
       setMapCenter(mapCenterRef.current);
     }
-  }, [activeTab, dockOpen, viewport.isDesktopShell, viewport.isPhone, sheetDetent, landscapeSplitMode]);
+  }, [needsLiveCenterSync]);
 
   const handleReanalyzeBrief = useCallback(() => {
     if (!selectedCoords) return;
@@ -402,6 +516,8 @@ export const App: React.FC = () => {
 
   const handleApplyIndexByName = useCallback(
     (shortName: string) => {
+      setBiDateCompare(null);
+      setSpectralApplySeq((s) => s + 1);
       const target = resolveSpectralTarget();
       loadSpectralTileFor(target.lat, target.lon, shortName);
     },
@@ -410,6 +526,7 @@ export const App: React.FC = () => {
 
   const handleApplyCompareRightIndex = useCallback(
     (shortName: string) => {
+      setSpectralApplySeq((s) => s + 1);
       const target = resolveSpectralTarget();
       loadCompareRightTileFor(target.lat, target.lon, shortName);
     },
@@ -426,8 +543,10 @@ export const App: React.FC = () => {
         setBasemap('sentinel2');
       }
       const nextRight = pickDefaultCompareIndex(activeSpectralIndex, compareRightIndex);
+      setBiDateCompare(null);
       setCompareMode(true);
       setOverlayMode('spectral');
+      setSpectralApplySeq((s) => s + 1);
       const target = resolveSpectralTarget();
 
       if (!spectralTile || spectralTile.index !== activeSpectralIndex) {
@@ -467,10 +586,11 @@ export const App: React.FC = () => {
 
   const handleChangeOverlayMode = useCallback(
     (mode: MapOverlayMode) => {
-      if (mode !== 'none') {
+      if (mode === 'soil_heatmap') {
         setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
       }
       setOverlayMode(mode);
+      setBiDateCompare(null);
       if (mode !== 'spectral') {
         setCompareMode(false);
       }
@@ -493,43 +613,33 @@ export const App: React.FC = () => {
 
   const handleChangeSpectralScope = useCallback(
     (scope: SpectralScope) => {
-      setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
+      if (scope === 'zone') {
+        setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
+      }
       setSpectralScope(scope);
       const target = resolveSpectralTarget(scope);
 
       if (scope === 'map') {
         setSpectralScopeSeq((s) => s + 1);
-        const coversTarget = Boolean(
-          spectralTile?.bbox &&
-            target.lon >= spectralTile.bbox[0] &&
-            target.lat >= spectralTile.bbox[1] &&
-            target.lon <= spectralTile.bbox[2] &&
-            target.lat <= spectralTile.bbox[3]
-        );
         if (
           overlayMode !== 'spectral' ||
           !spectralTile ||
           spectralTile.index !== activeSpectralIndex ||
-          !coversTarget
+          !spectralTile.mosaic_tile_url
         ) {
-          loadSpectralTileFor(target.lat, target.lon, activeSpectralIndex);
+          loadSpectralTileFor(target.lat, target.lon, activeSpectralIndex, 'map');
         }
         return;
       }
 
-      if (overlayMode !== 'spectral') {
-        if (!spectralTile || spectralTile.index !== activeSpectralIndex) {
-          loadSpectralTileFor(target.lat, target.lon, activeSpectralIndex);
-        } else {
-          setOverlayMode('spectral');
-        }
-      }
+      loadSpectralTileFor(target.lat, target.lon, activeSpectralIndex, 'zone');
     },
     [overlayMode, resolveSpectralTarget, spectralTile, activeSpectralIndex, loadSpectralTileFor]
   );
 
   const handleApplyCatalogIndex = useCallback(
     (idx: SpectralIndexItem) => {
+      setSpectralApplySeq((s) => s + 1);
       const target = resolveSpectralTarget();
       loadSpectralTileFor(target.lat, target.lon, idx.short_name);
       // On Phone, jump straight to the Map so the user sees the applied Sentinel-2 index live
@@ -547,7 +657,6 @@ export const App: React.FC = () => {
       setGeeLoading(true);
       setGeeError(null);
       if (datasetId) setExecutingGeeId(datasetId);
-      setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
       const fallback = selectedCoords ?? mapCenterRef.current;
       try {
         const result = await executeGeeScript({
@@ -557,8 +666,12 @@ export const App: React.FC = () => {
         });
         if (geeReqIdRef.current !== reqId) return;
         setGeeExecution(result);
+        setBiDateCompare(null);
         setOverlayMode('gee');
         setCompareMode(false);
+        if (result.enable_3d_globe) {
+          setViewMode('3d');
+        }
         setGeeExecSeq((s) => s + 1);
       } catch (err: any) {
         if (geeReqIdRef.current !== reqId) return;
@@ -577,15 +690,29 @@ export const App: React.FC = () => {
 
   const handleExecuteGeeDataset = useCallback(
     async (ds: GeeDatasetItem) => {
+      if (ds.executable === false) {
+        const msg =
+          ds.unavailable_reason ||
+          "Ce dataset requiert Google Earth Engine Cloud. Aucun indice de substitution n'est appliqué.";
+        setGeeError(msg);
+        return;
+      }
       const target = selectedCoords ?? mapCenterRef.current;
       const safeName = ds.title.replace(/'/g, '');
-      const script =
-        ds.sample_code?.trim() ||
-        `// GEE Dataset · ${safeName}
+      const rawSample = ds.sample_code?.trim() ?? '';
+      const hasInlineCode =
+        Boolean(rawSample) &&
+        !/^https?:\/\//i.test(rawSample) &&
+        /(?:ee\.|Map\.)/i.test(rawSample);
+      const tagsComment = ds.tags.length > 0 ? `\n// Tags: ${ds.tags.join(', ')}` : '';
+      const header = `// GEE Dataset · ${safeName}\n// Asset: ${ds.id}\n// Type: ${ds.type}${tagsComment}`;
+      const script = hasInlineCode
+        ? `${header}\n${rawSample}`
+        : `${header}
 var point = ee.Geometry.Point([${target.lon.toFixed(5)}, ${target.lat.toFixed(5)}]);
 var col = ee.ImageCollection('${ds.id}').filterBounds(point);
 Map.centerObject(point, 10);
-Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', '#10b981', '#f59e0b']}, '${safeName}');`;
+Map.addLayer(col.first(), {}, '${safeName}');`;
       await handleExecuteGeeScript(script, ds.id);
       if (viewport.isPhone) {
         setSheetDetent('compact');
@@ -676,6 +803,9 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
     setCompareMode(false);
     setCompareRightTile(null);
     setCompareRightError(null);
+    setBiDateCompare(null);
+    setAoiDrawMode('none');
+    setActiveAoi(null);
     setOverlayMode('none');
     setError(null);
     setSpectralError(null);
@@ -684,6 +814,139 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
     setSheetDetent('compact');
     setEmptyBannerDismissed(false);
   }, []);
+
+  const openMonitoringTab = useCallback((sub: MonitoringSubTab) => {
+    setActiveTab('monitoring');
+    setMonitoringSubTab(sub);
+    setDockOpen(true);
+    setSheetDetent('major');
+    setLandscapeSplitMode((prev) => (prev === 'map-only' ? 'map-major' : prev));
+  }, []);
+
+  const handleImportAoiGeoJson = useCallback(
+    (file: File) => {
+      setError(null);
+      file
+        .text()
+        .then((text) => {
+          const parsed = parseGeoJsonToAoi(text, file.name.replace(/\.[^.]+$/, ''));
+          if (!parsed) {
+            setError('GeoJSON invalide : fournissez un Polygon ou MultiPolygon valide.');
+            return;
+          }
+          setActiveAoi(parsed);
+          setAoiDrawMode('none');
+          openMonitoringTab('aoi');
+        })
+        .catch(() => {
+          setError('Impossible de lire le fichier GeoJSON.');
+        });
+    },
+    [openMonitoringTab]
+  );
+
+  const handleActivateBiDateCompare = useCallback(
+    (cmp: BiDateCompareState | null) => {
+      setBiDateCompare(cmp);
+      if (cmp) {
+        setCompareMode(false);
+        setBasemap((prev) => (prev === 'google' ? 'sentinel2' : prev));
+        if (viewport.isPhone) {
+          setSheetDetent('compact');
+        }
+      }
+    },
+    [viewport.isPhone]
+  );
+
+  const handleChangeAutoPollMinutes = useCallback((mins: number) => {
+    setAutoPollMinutes(mins);
+    try {
+      window.localStorage.setItem('aqua_pulse_watch_poll_mins', String(mins));
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const watchedZonesRef = useRef<WatchedZoneDoc[]>(watchedZones);
+  watchedZonesRef.current = watchedZones;
+  const evaluatingAlertsRef = useRef(false);
+
+  const runWatchZoneEvaluation = useCallback(
+    async (subset?: WatchedZoneDoc[]) => {
+      if (evaluatingAlertsRef.current) return;
+      const targets = (subset ?? watchedZonesRef.current).filter((z) =>
+        subset ? true : z.enabled
+      );
+      if (targets.length === 0) return;
+      evaluatingAlertsRef.current = true;
+      setEvaluatingAlerts(true);
+      try {
+        const res = await evaluateWatchZonesApi(
+          targets.slice(0, 12).map((z) => ({
+            id: z.id,
+            name: z.name,
+            latitude: z.latitude,
+            longitude: z.longitude,
+            metric: z.metric,
+            spectralIndex: z.spectralIndex,
+            operator: z.operator,
+            threshold: z.threshold,
+            severity: z.severity,
+          }))
+        );
+        await applyWatchedZoneEvaluations(res.results);
+      } catch (err: any) {
+        setError(err?.message || "Échec de l'évaluation des alertes hydriques.");
+      } finally {
+        evaluatingAlertsRef.current = false;
+        setEvaluatingAlerts(false);
+      }
+    },
+    [applyWatchedZoneEvaluations]
+  );
+
+  // Automatic evaluation on startup when stale (>10 min) enabled watched zones exist
+  const startupEvalDoneRef = useRef(false);
+  useEffect(() => {
+    if (startupEvalDoneRef.current) return;
+    const staleEnabled = watchedZones.filter(
+      (z) => z.enabled && (!z.lastCheckedAtMs || Date.now() - z.lastCheckedAtMs > 10 * 60_000)
+    );
+    if (staleEnabled.length === 0) return;
+    startupEvalDoneRef.current = true;
+    const timer = window.setTimeout(() => {
+      void runWatchZoneEvaluation(staleEnabled);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [watchedZones, runWatchZoneEvaluation]);
+
+  // Optional periodic polling during the session
+  useEffect(() => {
+    if (autoPollMinutes <= 0) return;
+    const id = window.setInterval(() => {
+      void runWatchZoneEvaluation();
+    }, autoPollMinutes * 60_000);
+    return () => window.clearInterval(id);
+  }, [autoPollMinutes, runWatchZoneEvaluation]);
+
+  const handleCreateWatchRule = useCallback(
+    async (input: {
+      name: string;
+      latitude: number;
+      longitude: number;
+      metric: WatchMetric;
+      spectralIndex?: string;
+      operator: WatchOperator;
+      threshold: number;
+      severity: WatchSeverity;
+      aoiAreaKm2?: number;
+      aoiBbox?: [number, number, number, number];
+    }) => {
+      await saveWatchedZone(input);
+    },
+    [saveWatchedZone]
+  );
 
   const handlePhoneSelectMap = useCallback(() => {
     setSheetDetent('compact');
@@ -708,13 +971,19 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
     [removeSavedAnalysis]
   );
 
+  const activeAlertCount = countActiveTriggeredAlerts(watchedZones);
+
   const headerMorphIcon =
     activeTab === 'telemetry'
       ? Activity
       : activeTab === 'satellite'
       ? Satellite
+      : activeTab === 'monitoring'
+      ? BellRing
       : activeTab === 'catalog'
       ? Database
+      : activeTab === 'lab'
+      ? FlaskConical
       : activeTab === 'assistant'
       ? MessageSquare
       : Droplets;
@@ -748,6 +1017,9 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
             onRequireSignIn={signInWithGoogle}
             onSelectSavedZone={handleSelectMapLocation}
             onDeleteSavedZone={handleDeleteSavedZone}
+            onOpenTimeSeries={() => openMonitoringTab('series')}
+            onOpenAlerts={() => openMonitoringTab('alerts')}
+            isPhone={viewport.isPhone}
           />
         )}
 
@@ -784,6 +1056,7 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
             geeError={geeError}
             onExecuteGeeScript={(script) => void handleExecuteGeeScript(script)}
             mapCenter={mapCenter}
+            isPhone={viewport.isPhone}
           />
         )}
 
@@ -794,7 +1067,56 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
             applyingIndex={applyingIndex}
             onApplySpectralIndex={handleApplyCatalogIndex}
             executingGeeId={executingGeeId}
+            isGeeActive={overlayMode === 'gee' && Boolean(geeExecution)}
+            geeExecution={geeExecution}
+            geeError={geeError}
             onExecuteGeeDataset={(ds) => void handleExecuteGeeDataset(ds)}
+            onInspectGeeResult={() => setActiveTab('satellite')}
+            isPhone={viewport.isPhone}
+          />
+        )}
+
+        {activeTab === 'monitoring' && (
+          <MonitoringView
+            subTab={monitoringSubTab}
+            onChangeSubTab={setMonitoringSubTab}
+            targetCoords={
+              selectedCoords ?? {
+                lat: mapCenter.lat,
+                lon: mapCenter.lon,
+                name: 'Centre de la carte',
+              }
+            }
+            activeSpectralIndex={activeSpectralIndex}
+            biDateCompare={biDateCompare}
+            onActivateBiDateCompare={handleActivateBiDateCompare}
+            aoiDrawMode={aoiDrawMode}
+            onChangeAoiDrawMode={setAoiDrawMode}
+            activeAoi={activeAoi}
+            onChangeAoi={setActiveAoi}
+            onImportGeoJsonFile={handleImportAoiGeoJson}
+            isSignedIn={Boolean(user)}
+            watchedZones={watchedZones}
+            evaluatingAlerts={evaluatingAlerts}
+            autoPollMinutes={autoPollMinutes}
+            onChangeAutoPollMinutes={handleChangeAutoPollMinutes}
+            onCreateWatchRule={handleCreateWatchRule}
+            onEvaluateAllAlerts={() => runWatchZoneEvaluation()}
+            onEvaluateOneAlert={(zone) => runWatchZoneEvaluation([zone])}
+            onToggleWatchZone={toggleWatchedZone}
+            onDeleteWatchZone={removeWatchedZone}
+            onJumpToZone={(lat, lon, name) => executeAnalysis(lat, lon, name)}
+          />
+        )}
+
+        {activeTab === 'lab' && (
+          <ScienceLabView
+            analysis={analysis}
+            isSignedIn={Boolean(user)}
+            curatedItems={curatedItems}
+            onRequireSignIn={signInWithGoogle}
+            onCurateItem={saveCuratedItem}
+            onDeleteCuratedItem={removeCuratedItem}
           />
         )}
 
@@ -821,6 +1143,7 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
         activeSpectralIndex={activeSpectralIndex}
         onReanalyzeBrief={handleReanalyzeBrief}
         briefLoading={isLoading || briefLoading}
+        onVoiceFullscreenChange={setPhoneVoiceFullscreen}
       />
     </React.Suspense>
   );
@@ -828,32 +1151,49 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
   const searchDropdowns = (
     <>
       {searchResults.length > 0 && (
-        <ul
-          aria-label="Résultats de recherche"
-          className={`spatial-panel phi-menu-enter absolute top-12 inset-x-0 rounded-2xl overflow-hidden divide-y divide-white/[0.06] z-40 max-h-60 overflow-y-auto ${
-            viewport.isPhone ? 'mobile-scroller' : 'scroller'
-          }`}
+        <LiquidGlassSurface
+          cornerRadius={18}
+          bezelWidth={18}
+          displacementScale={24}
+          aberrationIntensity={1.5}
+          tone="elevated"
+          className="phi-menu-enter absolute top-12 inset-x-0 z-40"
         >
-          {searchResults.map((r, i) => (
-            <li key={`${r.latitude}-${r.longitude}-${i}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery(r.name.split(',')[0]);
-                  executeAnalysis(r.latitude, r.longitude, r.name.split(',').slice(0, 2).join(','));
-                }}
-                className="w-full px-phi-3 py-phi-2 text-left hover:bg-white/[0.07] flex items-center gap-phi-2 text-phi-caption text-slate-200 phi-transition"
-              >
-                <MorphIcon icon={MapPin} size={14} className="text-sky-400 shrink-0" reducedMotion="user" />
-                <span className="line-clamp-1">{r.name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+          <ul
+            aria-label="Résultats de recherche"
+            className={`divide-y divide-white/[0.06] max-h-60 overflow-y-auto ${
+              viewport.isPhone ? 'mobile-scroller' : 'scroller'
+            }`}
+          >
+            {searchResults.map((r, i) => (
+              <li key={`${r.latitude}-${r.longitude}-${i}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery(r.name.split(',')[0]);
+                    executeAnalysis(r.latitude, r.longitude, r.name.split(',').slice(0, 2).join(','));
+                  }}
+                  className="w-full px-phi-3 py-phi-2 text-left hover:bg-white/[0.07] flex items-center gap-phi-2 text-phi-caption text-slate-200 phi-transition"
+                >
+                  <MorphIcon icon={MapPin} size={14} className="text-sky-400 shrink-0" reducedMotion="user" />
+                  <span className="line-clamp-1">{r.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </LiquidGlassSurface>
       )}
 
       {localTargets.length > 0 && (
-        <div className="spatial-panel phi-menu-enter absolute top-12 inset-x-0 rounded-2xl p-phi-3 space-y-phi-2 z-40">
+        <LiquidGlassSurface
+          cornerRadius={18}
+          bezelWidth={18}
+          displacementScale={24}
+          aberrationIntensity={1.5}
+          tone="elevated"
+          className="phi-menu-enter absolute top-12 inset-x-0 z-40"
+          contentClassName="p-phi-3 space-y-phi-2"
+        >
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-semibold text-sky-300">
               Cibles GeoJSON locales ({localTargets.length})
@@ -869,77 +1209,71 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
           </div>
           <div className="flex flex-wrap gap-phi-1">
             {localTargets.map((t) => (
-              <button
+              <Button
                 key={t.fileName}
                 type="button"
+                size="sm"
+                variant="glass"
                 onClick={() => {
                   setLocalTargets([]);
                   executeAnalysis(t.latitude, t.longitude, t.fileName);
                 }}
-                className="h-8 px-2.5 rounded-lg bg-white/[0.06] hover:bg-sky-400/20 border border-white/10 text-[11px] text-white font-medium phi-transition"
+                className="aq-glisse-btn"
               >
                 {t.fileName} ({t.latitude.toFixed(2)}, {t.longitude.toFixed(2)})
-              </button>
+              </Button>
             ))}
           </div>
-        </div>
+        </LiquidGlassSurface>
       )}
     </>
   );
 
   const authButton = user ? (
-    <button
+    <Button
       type="button"
+      variant="glass"
+      size="lg"
       onClick={signOutUser}
       disabled={authBusy}
       title={`Connecté : ${user.displayName || user.email} — Cliquer pour se déconnecter`}
       aria-label="Se déconnecter du compte Google"
-      className="spatial-panel h-11 px-2.5 rounded-2xl text-xs font-medium text-slate-200 hover:text-white hover:border-white/20 inline-flex items-center gap-1.5 phi-transition disabled:opacity-50 shrink-0"
+      className="aq-glisse-btn !h-11 !px-3 shrink-0"
     >
-      {user.photoURL ? (
-        <img
-          src={user.photoURL}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="w-6 h-6 rounded-full ring-1 ring-white/20"
-        />
-      ) : (
-        <span className="w-6 h-6 rounded-full bg-sky-400/20 text-sky-300 flex items-center justify-center text-[10px] font-bold">
-          {(user.displayName || user.email || 'U')[0].toUpperCase()}
-        </span>
-      )}
-      <MorphIcon icon={LogOut} size={13} className="text-slate-400" reducedMotion="user" />
-    </button>
+      <span className="inline-flex items-center gap-1.5">
+        {user.photoURL ? (
+          <img
+            src={user.photoURL}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-6 h-6 rounded-full ring-1 ring-white/25"
+          />
+        ) : (
+          <span className="w-6 h-6 rounded-full bg-sky-400/25 text-sky-200 flex items-center justify-center text-[10px] font-bold">
+            {(user.displayName || user.email || 'U')[0].toUpperCase()}
+          </span>
+        )}
+        <MorphIcon icon={LogOut} size={13} className="text-slate-300" reducedMotion="user" />
+      </span>
+    </Button>
   ) : (
-    <button
+    <Button
       type="button"
+      variant="glass"
+      size="lg"
+      loading={authBusy}
       onClick={signInWithGoogle}
-      disabled={authBusy}
       aria-label="Se connecter avec Google"
-      className="spatial-panel h-11 px-3 rounded-2xl text-xs font-semibold text-slate-200 hover:text-white hover:border-sky-400/40 inline-flex items-center gap-1.5 phi-transition disabled:opacity-50 shrink-0"
+      icon={<MorphIcon icon={LogIn} size={14} className="text-sky-400" reducedMotion="user" />}
+      className="aq-glisse-btn !h-11 shrink-0"
     >
-      <MorphIcon
-        icon={authBusy ? Loader2 : LogIn}
-        size={14}
-        className={authBusy ? 'animate-spin text-sky-400' : 'text-sky-400'}
-        reducedMotion="user"
-      />
-      {viewport.isDesktopShell && <span>Connexion</span>}
-    </button>
+      {viewport.isDesktopShell ? 'Connexion' : undefined}
+    </Button>
   );
 
-  // Map stage bounds per completely independent shell (single persistent MapCanvas instance!)
-  const mapStageStyle: React.CSSProperties | undefined = viewport.isPhone
-    ? { bottom: 'calc(60px + env(safe-area-inset-bottom))' }
-    : viewport.isTablet
-    ? { width: `${landscapeSplit.mapPct}%` }
-    : undefined;
-
-  const mapStageClass = viewport.isPhone
-    ? 'absolute inset-x-0 top-0'
-    : viewport.isTablet
-    ? 'absolute top-0 left-0 bottom-0 phi-split-transition'
-    : 'absolute inset-0';
+  // Full-bleed map stage so satellite imagery refracts cleanly through floating Liquid Glass panels
+  const mapStageStyle: React.CSSProperties | undefined = undefined;
+  const mapStageClass = 'absolute inset-0';
 
   const showWelcomeCard = !selectedCoords && !emptyBannerDismissed;
 
@@ -988,12 +1322,15 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
           savedAnalyses={savedAnalyses}
           basemap={basemap}
           onChangeBasemap={setBasemap}
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
           overlayMode={overlayMode}
           opacity={opacity}
           spectralTile={spectralTile}
           spectralLoading={spectralLoading}
           spectralScope={spectralScope}
           spectralScopeSeq={spectralScopeSeq}
+          spectralApplySeq={spectralApplySeq}
           soilHeatmap={soilHeatmap}
           soilHeatmapLoading={soilHeatmapLoading}
           geeExecution={geeExecution}
@@ -1011,17 +1348,37 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
           viewportMode={viewport.mode}
           sheetDetent={sheetDetent}
           landscapeMapPct={landscapeSplit.mapPct}
+          hideHud={viewport.isPhone && mobileSplashOpen}
           onOpenBasemapPicker={viewport.isPhone ? () => setPhoneBasemapPickerOpen(true) : undefined}
+          aoiDrawMode={aoiDrawMode}
+          onChangeAoiDrawMode={setAoiDrawMode}
+          activeAoi={activeAoi}
+          onChangeAoi={setActiveAoi}
+          onImportAoiGeoJson={handleImportAoiGeoJson}
+          onOpenAoiPanel={() => openMonitoringTab('aoi')}
+          biDateCompare={biDateCompare}
+          onClearBiDateCompare={() => setBiDateCompare(null)}
+          watchedZones={watchedZones}
+          phoneTerrain3D={phoneTerrain3D}
+          phoneTilt3D={phoneTilt3D}
+          phoneResetNorthSeq={phoneResetNorthSeq}
+          phoneRecenterSeq={phoneRecenterSeq}
         />
       </div>
 
-      {/* Non-blocking Floating Error Toast */}
+      {/* Non-blocking Floating Error Toast (Refractive Liquid Glass) */}
       {activeError && (
-        <div
+        <LiquidGlassSurface
+          cornerRadius={16}
+          bezelWidth={16}
+          displacementScale={22}
+          aberrationIntensity={1.4}
+          tone="elevated"
           role="alert"
-          className="fixed top-[62px] left-1/2 -translate-x-1/2 z-50 spatial-panel phi-menu-enter border-rose-500/40 bg-rose-950/90 rounded-2xl px-phi-3 py-phi-2 flex items-center gap-phi-2 text-phi-caption text-rose-100 w-[calc(100vw-20px)] max-w-md shadow-2xl"
+          className="fixed top-[62px] left-1/2 -translate-x-1/2 z-50 phi-menu-enter w-[calc(100vw-20px)] max-w-md shadow-2xl border border-rose-400/35"
+          contentClassName="px-phi-3 py-phi-2 flex items-center gap-phi-2 text-phi-caption text-rose-50 bg-rose-950/35"
         >
-          <MorphIcon icon={AlertTriangle} size={15} className="text-rose-400 shrink-0" reducedMotion="user" />
+          <MorphIcon icon={AlertTriangle} size={15} className="text-rose-200 shrink-0" reducedMotion="user" />
           <span className="flex-1 break-words">{activeError}</span>
           <button
             type="button"
@@ -1030,11 +1387,11 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
               clearAuthError();
             }}
             aria-label="Fermer l'alerte"
-            className="text-rose-300 hover:text-white phi-transition shrink-0"
+            className="text-rose-200 hover:text-white phi-transition shrink-0"
           >
             <MorphIcon icon={X} size={14} reducedMotion="user" />
           </button>
-        </div>
+        </LiquidGlassSurface>
       )}
 
       {/* 2A. COMPLETELY INDEPENDENT PHONE UI SHELL */}
@@ -1045,7 +1402,16 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
             gmpQuotaExceeded={gmpQuotaExceeded}
             basemap={basemap}
             onChangeBasemap={setBasemap}
+            viewMode={viewMode}
+            onChangeViewMode={setViewMode}
+            terrain3DEnabled={phoneTerrain3D}
+            onToggleTerrain3D={() => setPhoneTerrain3D((v) => !v)}
+            tilt3DEnabled={phoneTilt3D}
+            onToggleTilt3D={() => setPhoneTilt3D((v) => !v)}
+            onResetNorth={() => setPhoneResetNorthSeq((s) => s + 1)}
+            onRecenterMap={() => setPhoneRecenterSeq((s) => s + 1)}
             basemapPickerOpen={phoneBasemapPickerOpen}
+            onOpenBasemapPicker={() => setPhoneBasemapPickerOpen(true)}
             onCloseBasemapPicker={() => setPhoneBasemapPickerOpen(false)}
             activeTab={activeTab}
             sheetDetent={sheetDetent}
@@ -1066,13 +1432,26 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
             isNativeFsSupported={isNativeFsSupported}
             onPickFolder={handlePickFolder}
             onReset={handleReset}
-            showWelcomeCard={showWelcomeCard}
-            onDismissWelcomeCard={() => setEmptyBannerDismissed(true)}
+            aoiDrawMode={aoiDrawMode}
+            onChangeAoiDrawMode={setAoiDrawMode}
+            activeAoi={activeAoi}
+            onClearAoi={() => setActiveAoi(null)}
+            onImportAoiGeoJson={handleImportAoiGeoJson}
+            onOpenAoiPanel={() => openMonitoringTab('aoi')}
             headerMorphIcon={headerMorphIcon}
             studioContent={studioContent}
             assistantScreen={phoneAssistantScreen}
+            activeAlertCount={activeAlertCount}
+            voiceFullscreenActive={phoneVoiceFullscreen}
+            splashActive={mobileSplashOpen}
           />
         </React.Suspense>
+      )}
+      {viewport.isPhone && (
+        <PhoneIntroOverlay
+          open={mobileSplashOpen}
+          onComplete={handleCompleteMobileSplash}
+        />
       )}
 
       {/* 2B. COMPLETELY INDEPENDENT TABLET UI SHELL (Golden Ratio 61.8% / 38.2% Split) */}
@@ -1099,6 +1478,7 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
             onReset={handleReset}
             headerMorphIcon={headerMorphIcon}
             studioContent={studioContent}
+            activeAlertCount={activeAlertCount}
           />
         </React.Suspense>
       )}
@@ -1136,6 +1516,7 @@ Map.addLayer(col.first(), {min: -0.5, max: 0.8, palette: ['#0f172a', '#0284c7', 
             onDismissWelcomeCard={() => setEmptyBannerDismissed(true)}
             headerMorphIcon={headerMorphIcon}
             studioContent={studioContent}
+            activeAlertCount={activeAlertCount}
           />
         </React.Suspense>
       )}

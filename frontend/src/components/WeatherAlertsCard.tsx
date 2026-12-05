@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { MorphIcon } from 'morphicons/react';
 import {
   AlertTriangle,
+  ChevronDown,
   CloudLightning,
   CloudRain,
   Flame,
@@ -11,9 +12,11 @@ import {
   Wind,
 } from 'lucide';
 import type { WeatherAlert, WeatherNextData } from '../types';
+import { normalizeUnavailableLabel } from '../utils/mobileFormatting';
 
 interface Props {
   weathernext: WeatherNextData;
+  isPhone?: boolean;
 }
 
 function severityMeta(severity: WeatherAlert['severity']) {
@@ -60,9 +63,159 @@ function iconForCategory(category: WeatherAlert['category']) {
   }
 }
 
-export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext }) => {
+export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isPhone = false }) => {
   const alerts = weathernext.alerts ?? [];
   const current = weathernext.current;
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+
+  // Mobile-only compact collapsible weather alert strip so 2x2 KPIs stay visible above the fold
+  if (isPhone) {
+    const hasCritical = alerts.some((a) => a.severity === 'critical');
+    const hasAlerts = alerts.length > 0;
+    const cleanWeatherLabel = current?.weather_label
+      ? normalizeUnavailableLabel(current.weather_label)
+      : 'Donnée indisponible';
+
+    return (
+      <div
+        className={`spatial-card rounded-2xl overflow-hidden border ${
+          hasCritical
+            ? 'border-rose-400/40'
+            : hasAlerts
+            ? 'border-amber-400/40'
+            : 'border-white/[0.1]'
+        }`}
+        aria-label="Alertes météo temps réel WeatherNext"
+        data-testid="mobile-weather-alerts"
+      >
+        <button
+          type="button"
+          onClick={() => setMobileExpanded((v) => !v)}
+          aria-expanded={mobileExpanded}
+          className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <MorphIcon
+              icon={hasAlerts ? AlertTriangle : ShieldCheck}
+              size={15}
+              className={
+                hasCritical
+                  ? 'text-rose-400 shrink-0'
+                  : hasAlerts
+                  ? 'text-amber-400 shrink-0'
+                  : 'text-emerald-400 shrink-0'
+              }
+              reducedMotion="user"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-xs font-semibold text-white truncate">
+                  Météo &amp; alertes
+                </span>
+                <span
+                  className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${
+                    hasCritical
+                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+                      : hasAlerts
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                      : 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40'
+                  }`}
+                >
+                  {hasAlerts ? `${alerts.length} alerte${alerts.length > 1 ? 's' : ''}` : 'Nominal'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
+                {cleanWeatherLabel}
+                {current?.temperature_c !== null && current?.temperature_c !== undefined
+                  ? ` · ${current.temperature_c} °C`
+                  : ''}
+                {current?.relative_humidity_pct !== null && current?.relative_humidity_pct !== undefined
+                  ? ` · HR ${current.relative_humidity_pct}%`
+                  : ''}
+              </p>
+            </div>
+          </div>
+
+          <MorphIcon
+            icon={ChevronDown}
+            size={16}
+            className={`text-slate-400 shrink-0 phi-transition ${mobileExpanded ? 'rotate-180' : ''}`}
+            reducedMotion="user"
+          />
+        </button>
+
+        {mobileExpanded && (
+          <div className="px-3.5 pb-3 pt-2 border-t border-white/[0.07] space-y-2.5 bg-[#050811]/60">
+            {current && (
+              <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-mono tabular-nums">
+                <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-2 py-1.5">
+                  <span className="text-[9.5px] text-slate-400 block">Temp.</span>
+                  <span className="text-white font-semibold">
+                    {current.temperature_c !== null ? `${current.temperature_c} °C` : 'N/A'}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-2 py-1.5">
+                  <span className="text-[9.5px] text-slate-400 block">Rafales</span>
+                  <span className="text-white font-semibold">
+                    {current.wind_gusts_kmh !== null
+                      ? `${Math.round(current.wind_gusts_kmh)} km/h`
+                      : 'N/A'}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-2 py-1.5">
+                  <span className="text-[9.5px] text-slate-400 block">Humidité</span>
+                  <span className="text-white font-semibold">
+                    {current.relative_humidity_pct !== null
+                      ? `${current.relative_humidity_pct}%`
+                      : 'N/A'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {alerts.length === 0 ? (
+              <p className="text-[11.5px] text-emerald-200/90 leading-snug">
+                Aucune alerte météo critique active sur les 7 prochains jours.
+              </p>
+            ) : (
+              <ul className="space-y-2" aria-label="Liste des avertissements météorologiques">
+                {alerts.map((alert) => {
+                  const meta = severityMeta(alert.severity);
+                  const Icon = iconForCategory(alert.category);
+                  return (
+                    <li
+                      key={alert.id}
+                      className={`rounded-xl border p-2.5 space-y-1 ${meta.container}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <MorphIcon
+                            icon={Icon}
+                            size={13}
+                            className={`${meta.iconColor} shrink-0`}
+                            reducedMotion="user"
+                          />
+                          <span className="text-xs font-semibold text-white truncate">
+                            {alert.title}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[9.5px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md border shrink-0 ${meta.badge}`}
+                        >
+                          {alert.metric}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-snug">{alert.description}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

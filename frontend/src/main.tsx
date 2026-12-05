@@ -3,10 +3,12 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirebaseAuthProvider } from './contexts/FirebaseAuthContext';
+import 'glisse/styles.css';
 import './index.css';
 
-// Hardware-aware adaptive performance tier for slow CPU / GPU / low-RAM devices
+// Force Glisse dark Liquid Glass theme & hardware-aware adaptive performance tier
 if (typeof document !== 'undefined' && typeof navigator !== 'undefined') {
+  document.documentElement.dataset.theme = 'dark';
   const nav = navigator as Navigator & { deviceMemory?: number };
   const lowCores = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4;
   const lowRam = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4;

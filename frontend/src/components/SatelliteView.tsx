@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Button, SegmentedControl, Select, Slider, Spinner } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import {
   Layers,
@@ -16,11 +17,10 @@ import {
   Columns2,
   ArrowLeftRight,
   Wand2,
-  Target,
-  Maximize2,
   Thermometer,
   Play,
   RotateCcw,
+  ChevronDown,
 } from 'lucide';
 import { fetchSpectralIndices } from '../services/api';
 import {
@@ -68,21 +68,56 @@ interface Props {
   geeError: string | null;
   onExecuteGeeScript: (script: string) => void;
   mapCenter: { lat: number; lon: number };
+  isPhone?: boolean;
 }
 
 const QUICK_INDICES = ['NDWI', 'MNDWI', 'NDVI', 'NDMI', 'NBR', 'AWEInsh', 'WRI', 'BSI'];
 
-function buildDefaultGeeScript(lat: number, lon: number, indexCode: string): string {
-  return `// AQUA-PULSE Engine — AlphaEarth 64D + Sentinel-2 ${indexCode}
+function buildDefaultGeeScript(lat: number, lon: number): string {
+  return `// AQUA-PULSE Engine — Sentinel-2 L2A Surface Reflectance (10m RGB)
 var point = ee.Geometry.Point([${lon.toFixed(5)}, ${lat.toFixed(5)}]);
-var roi = point.buffer(2000);
-var embeddings = ee.ImageCollection('GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL');
-var embY1 = embeddings.filterDate('2023-01-01', '2024-01-01').filterBounds(roi).mosaic().clip(roi);
-var embY2 = embeddings.filterDate('2024-01-01', '2025-01-01').filterBounds(roi).mosaic().clip(roi);
-var cosineDrift = ee.Image.constant(1).subtract(embY1.multiply(embY2).reduce(ee.Reducer.sum()));
+var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(point)
+  .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 20));
 Map.centerObject(point, 11);
-Map.addLayer(cosineDrift, {min: 0.0, max: 0.35, palette: ['#0f172a', '#0284c7', '#10b981', '#f59e0b', '#ef4444']}, 'AlphaEarth 64D Drift');
+Map.addLayer(s2.median().select(['B4', 'B3', 'B2']), {min: 0, max: 3000}, 'Sentinel-2 L2A RGB 10m');
 `;
+}
+
+function buildGeePresetScript(
+  preset: 's2_rgb' | 's2_ndwi' | 'landsat_rgb' | 'modis_ndvi' | 'dem_30m',
+  lat: number,
+  lon: number
+): string {
+  const pt = `var point = ee.Geometry.Point([${lon.toFixed(5)}, ${lat.toFixed(5)}]);`;
+  if (preset === 's2_rgb') return buildDefaultGeeScript(lat, lon);
+  if (preset === 's2_ndwi') {
+    return `// Sentinel-2 L2A · NDWI explicite (B3 - B8) / (B3 + B8)
+${pt}
+var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED').filterBounds(point);
+var ndwi = s2.median().normalizedDifference(['B3', 'B8']);
+Map.centerObject(point, 11);
+Map.addLayer(ndwi, {min: -0.45, max: 0.45}, 'Sentinel-2 NDWI 10m');`;
+  }
+  if (preset === 'landsat_rgb') {
+    return `// USGS Landsat 9 C2 L2 · Surface Reflectance RGB (30m)
+${pt}
+var l9 = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2').filterBounds(point);
+Map.centerObject(point, 10);
+Map.addLayer(l9.median().select(['SR_B4', 'SR_B3', 'SR_B2']), {min: 0, max: 0.3}, 'Landsat 9 RGB 30m');`;
+  }
+  if (preset === 'modis_ndvi') {
+    return `// MODIS Terra 16-Day · NDVI 250m (MOD13Q1)
+${pt}
+var modis = ee.ImageCollection('MODIS/061/MOD13Q1').select('NDVI');
+Map.centerObject(point, 8);
+Map.addLayer(modis.mean(), {min: -0.1, max: 0.85}, 'MODIS Terra NDVI 250m');`;
+  }
+  return `// Copernicus DEM GLO-30 · Relief 30m
+${pt}
+var dem = ee.ImageCollection('COPERNICUS/DEM/GLO30').select('DEM');
+Map.centerObject(point, 10);
+Map.addLayer(dem.mosaic(), {min: -50, max: 2500}, 'Copernicus DEM GLO-30');`;
 }
 
 export const SatelliteView: React.FC<Props> = React.memo(({
@@ -117,13 +152,13 @@ export const SatelliteView: React.FC<Props> = React.memo(({
   geeError,
   onExecuteGeeScript,
   mapCenter,
+  isPhone = false,
 }) => {
   const [waterIndices, setWaterIndices] = useState<SpectralIndexItem[]>([]);
   const [copied, setCopied] = useState(false);
   const [compareSlot, setCompareSlot] = useState<'left' | 'right'>('right');
   const [geeScriptText, setGeeScriptText] = useState<string>(() =>
-    data?.alphaearth_gee?.gee_editor_script ||
-    buildDefaultGeeScript(mapCenter.lat, mapCenter.lon, activeSpectralIndex)
+    buildDefaultGeeScript(mapCenter.lat, mapCenter.lon)
   );
   const [geeScriptDirty, setGeeScriptDirty] = useState(false);
 
@@ -131,7 +166,7 @@ export const SatelliteView: React.FC<Props> = React.memo(({
 
   useEffect(() => {
     fetchSpectralIndices({ domain: 'water', limit: 50 })
-      .then((res) => setWaterIndices(res.items))
+      .then((res) => setWaterIndices(res.items.filter((i) => i.s2_computable !== false)))
       .catch(() => {});
   }, []);
 
@@ -145,12 +180,8 @@ export const SatelliteView: React.FC<Props> = React.memo(({
 
   useEffect(() => {
     if (geeScriptDirty) return;
-    if (ae?.gee_editor_script) {
-      setGeeScriptText(ae.gee_editor_script);
-    } else {
-      setGeeScriptText(buildDefaultGeeScript(mapCenter.lat, mapCenter.lon, activeSpectralIndex));
-    }
-  }, [ae?.gee_editor_script, mapCenter.lat, mapCenter.lon, activeSpectralIndex, geeScriptDirty]);
+    setGeeScriptText(buildDefaultGeeScript(mapCenter.lat, mapCenter.lon));
+  }, [mapCenter.lat, mapCenter.lon, geeScriptDirty]);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(geeScriptText);
@@ -159,15 +190,39 @@ export const SatelliteView: React.FC<Props> = React.memo(({
   };
 
   const handleResetGeeTemplate = () => {
-    const next =
-      ae?.gee_editor_script ||
-      buildDefaultGeeScript(mapCenter.lat, mapCenter.lon, activeSpectralIndex);
-    setGeeScriptText(next);
+    setGeeScriptText(buildDefaultGeeScript(mapCenter.lat, mapCenter.lon));
     setGeeScriptDirty(false);
   };
 
   const targetIndexValue = compareMode && compareSlot === 'right' ? compareRightIndex : activeSpectralIndex;
   const anySpectralLoading = spectralLoading || compareRightLoading;
+
+  const waterSelectItems = useMemo(() => {
+    const base = waterIndices.map((idx) => ({
+      value: idx.short_name,
+      label: `${idx.short_name} — ${idx.long_name}`,
+    }));
+    if (waterIndices.length > 0 && !waterIndices.some((idx) => idx.short_name === targetIndexValue)) {
+      return [{ value: targetIndexValue, label: `${targetIndexValue} — Indice spectral actif` }, ...base];
+    }
+    return base;
+  }, [waterIndices, targetIndexValue]);
+
+  const scopeItems = useMemo(
+    () => [
+      { value: 'map', label: 'Carte complète' },
+      { value: 'zone', label: 'Zone sélectionnée' },
+    ],
+    []
+  );
+
+  const soilDepthItems = useMemo(
+    () => [
+      { value: 'GWETTOP', label: 'Surface · GWETTOP' },
+      { value: 'GWETROOT', label: 'Racinaire · GWETROOT' },
+    ],
+    []
+  );
 
   const handlePickIndex = (code: string) => {
     if (compareMode && compareSlot === 'right') {
@@ -177,11 +232,24 @@ export const SatelliteView: React.FC<Props> = React.memo(({
     }
   };
 
+  const activeSensorTag =
+    spectralTile?.sensor === 'sentinel-1-rtc'
+      ? 'S1 SAR'
+      : spectralTile?.sensor === 'landsat-c2-l2'
+      ? 'Landsat'
+      : 'S2';
+  const activeSensorSub =
+    spectralTile?.sensor === 'sentinel-1-rtc'
+      ? 'Sentinel-1 SAR 10m'
+      : spectralTile?.sensor === 'landsat-c2-l2'
+      ? 'Landsat 8/9 TIR 30m'
+      : 'Sentinel-2 10m';
+
   const layerButtons: { id: MapOverlayMode; label: string; sub: string; icon: any; activeClass: string }[] = [
     {
       id: 'spectral',
-      label: compareMode ? `${activeSpectralIndex} / ${compareRightIndex}` : `${activeSpectralIndex} S2`,
-      sub: compareMode ? 'Comparaison Split' : 'Sentinel-2 10m',
+      label: compareMode ? `${activeSpectralIndex} / ${compareRightIndex}` : `${activeSpectralIndex} ${activeSensorTag}`,
+      sub: compareMode ? 'Comparaison Split' : activeSensorSub,
       icon: Sparkles,
       activeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/50 ring-1 ring-sky-400/30',
     },
@@ -231,45 +299,89 @@ export const SatelliteView: React.FC<Props> = React.memo(({
             <MorphIcon icon={Layers} size={14} className="text-sky-400 shrink-0" reducedMotion="user" />
             <span className="truncate">Couche Active sur la Carte</span>
           </h2>
-          {anySpectralLoading && (
-            <span className="text-[10px] font-mono text-sky-300 flex items-center gap-1 shrink-0">
-              <MorphIcon icon={Loader2} size={12} className="animate-spin" reducedMotion="user" />
-              Calcul S2...
+          {anySpectralLoading ? (
+            <span className="text-[10px] font-mono text-sky-300 flex items-center gap-1.5 shrink-0">
+              <Spinner size="sm" className="text-sky-400" />
+              Calcul...
             </span>
-          )}
+          ) : isPhone ? (
+            <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[10px] font-mono text-sky-300 shrink-0">
+              {layerButtons.find((b) => b.id === overlayMode)?.label || 'Aucune'}
+            </span>
+          ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Sélecteur de couche satellitaire">
-          {layerButtons.map((btn) => {
-            const isActive = overlayMode === btn.id;
-            const disabled = !data && btn.id !== 'spectral' && btn.id !== 'soil_heatmap' && btn.id !== 'none';
-            return (
-              <button
-                key={btn.id}
-                type="button"
-                disabled={disabled}
-                onClick={() => {
-                  if (btn.id === 'spectral' && !spectralTile) {
-                    onApplySpectralIndex(activeSpectralIndex);
-                  } else {
-                    onChangeOverlayMode(btn.id);
-                  }
-                }}
-                className={`p-2.5 rounded-xl border text-left phi-transition flex items-center gap-2.5 disabled:opacity-35 disabled:cursor-not-allowed ${
-                  isActive
-                    ? btn.activeClass
-                    : 'bg-white/[0.03] border-white/[0.09] text-slate-300 hover:bg-white/[0.08] hover:border-white/20'
-                }`}
-              >
-                <MorphIcon icon={btn.icon} size={15} strokeWidth={2} reducedMotion="user" className="shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold leading-tight truncate">{btn.label}</div>
-                  <div className="text-[10px] opacity-70 truncate">{btn.sub}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        {isPhone ? (
+          <div
+            className="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5"
+            role="group"
+            aria-label="Sélecteur de couche satellitaire"
+            data-testid="mobile-sat-layers-row"
+          >
+            {layerButtons.map((btn) => {
+              const isActive = overlayMode === btn.id;
+              const disabled =
+                !data && btn.id !== 'spectral' && btn.id !== 'soil_heatmap' && btn.id !== 'none';
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    if (btn.id === 'spectral' && !spectralTile) {
+                      onApplySpectralIndex(activeSpectralIndex);
+                    } else {
+                      onChangeOverlayMode(btn.id);
+                    }
+                  }}
+                  className={`min-h-[44px] px-3 py-1.5 rounded-xl border text-left phi-transition flex items-center gap-2 shrink-0 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                    isActive
+                      ? btn.activeClass
+                      : 'bg-white/[0.03] border-white/[0.09] text-slate-300 active:bg-white/[0.08]'
+                  }`}
+                >
+                  <MorphIcon icon={btn.icon} size={14} strokeWidth={2} reducedMotion="user" className="shrink-0" />
+                  <div className="leading-tight">
+                    <div className="text-[11.5px] font-semibold">{btn.label}</div>
+                    <div className="text-[9.5px] opacity-70">{btn.sub}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Sélecteur de couche satellitaire">
+            {layerButtons.map((btn) => {
+              const isActive = overlayMode === btn.id;
+              const disabled = !data && btn.id !== 'spectral' && btn.id !== 'soil_heatmap' && btn.id !== 'none';
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    if (btn.id === 'spectral' && !spectralTile) {
+                      onApplySpectralIndex(activeSpectralIndex);
+                    } else {
+                      onChangeOverlayMode(btn.id);
+                    }
+                  }}
+                  className={`p-2.5 rounded-xl border text-left phi-transition flex items-center gap-2.5 disabled:opacity-35 disabled:cursor-not-allowed ${
+                    isActive
+                      ? btn.activeClass
+                      : 'bg-white/[0.03] border-white/[0.09] text-slate-300 hover:bg-white/[0.08] hover:border-white/20'
+                  }`}
+                >
+                  <MorphIcon icon={btn.icon} size={15} strokeWidth={2} reducedMotion="user" className="shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold leading-tight truncate">{btn.label}</div>
+                    <div className="text-[10px] opacity-70 truncate">{btn.sub}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Dedicated NASA POWER Soil Moisture Heatmap Controls */}
         {overlayMode === 'soil_heatmap' && (
@@ -287,37 +399,15 @@ export const SatelliteView: React.FC<Props> = React.memo(({
               )}
             </div>
 
-            <div
-              role="group"
-              aria-label="Profondeur NASA POWER"
-              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.08]"
-            >
-              <button
-                type="button"
-                disabled={soilHeatmapLoading}
-                onClick={() => onChangeSoilHeatmapParam('GWETTOP')}
-                aria-pressed={soilHeatmapParam === 'GWETTOP'}
-                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold whitespace-nowrap phi-transition ${
-                  soilHeatmapParam === 'GWETTOP'
-                    ? 'bg-teal-400/20 text-teal-200 ring-1 ring-teal-400/40'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Surface · GWETTOP
-              </button>
-              <button
-                type="button"
-                disabled={soilHeatmapLoading}
-                onClick={() => onChangeSoilHeatmapParam('GWETROOT')}
-                aria-pressed={soilHeatmapParam === 'GWETROOT'}
-                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold whitespace-nowrap phi-transition ${
-                  soilHeatmapParam === 'GWETROOT'
-                    ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Racinaire · GWETROOT
-              </button>
+            <div className="aq-cqi-host">
+              <SegmentedControl
+                size="sm"
+                className="aq-seg-full"
+                items={soilDepthItems}
+                value={soilHeatmapParam}
+                onValueChange={(val) => onChangeSoilHeatmapParam(val as SoilMoistureParam)}
+                aria-label="Profondeur NASA POWER"
+              />
             </div>
 
             {soilHeatmapError && (
@@ -348,25 +438,25 @@ export const SatelliteView: React.FC<Props> = React.memo(({
           </div>
         )}
 
-        {/* Opacity Slider */}
+        {/* Opacity Slider (Glisse Liquid Glass Slider) */}
         {overlayMode !== 'none' && (
           <div className="pt-1 flex items-center gap-3 text-xs text-slate-300">
             <MorphIcon icon={Sliders} size={13} className="text-sky-400 shrink-0" reducedMotion="user" />
-            <label htmlFor="map-opacity-slider" className="text-[11px] text-slate-400 shrink-0">
+            <label htmlFor="map-opacity-slider" className="text-[11px] text-slate-300 shrink-0">
               Opacité
             </label>
-            <input
+            <Slider
               id="map-opacity-slider"
               name="map_opacity"
-              type="range"
-              min="0.1"
-              max="1"
-              step="0.05"
+              min={0.1}
+              max={1}
+              step={0.05}
               value={opacity}
-              onChange={(e) => onChangeOpacity(parseFloat(e.target.value))}
-              className="flex-1"
+              onValueChange={onChangeOpacity}
+              aria-label="Opacité de la couche satellite"
+              className="aq-glisse-slider"
             />
-            <span className="font-mono text-[11px] text-white w-9 text-right tabular-nums">
+            <span className="font-mono text-[11px] text-white w-9 text-right tabular-nums shrink-0">
               {Math.round(opacity * 100)}%
             </span>
           </div>
@@ -378,22 +468,21 @@ export const SatelliteView: React.FC<Props> = React.memo(({
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-bold text-white flex items-center gap-1.5 min-w-0">
             <MorphIcon icon={Satellite} size={14} className="text-emerald-400 shrink-0" reducedMotion="user" />
-            <span className="truncate">Indices Spectraux Sentinel-2</span>
+            <span className="truncate">Indices Spectraux Multi-Capteurs</span>
           </h3>
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant={compareMode ? 'filled' : 'glass'}
+            tint={compareMode ? '#0284c7' : undefined}
             onClick={() => onToggleCompareMode(!compareMode)}
             aria-pressed={compareMode}
             aria-label={compareMode ? 'Désactiver le mode Comparaison Split' : 'Activer le mode Comparaison Split'}
-            className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 phi-transition ${
-              compareMode
-                ? 'bg-sky-400/20 text-sky-200 border-sky-400/50 ring-1 ring-sky-400/25'
-                : 'bg-white/[0.04] text-slate-300 border-white/15 hover:bg-white/[0.1] hover:text-white'
-            }`}
+            icon={<MorphIcon icon={Columns2} size={13} reducedMotion="user" />}
+            className="aq-glisse-btn shrink-0"
           >
-            <MorphIcon icon={Columns2} size={13} reducedMotion="user" />
-            <span>{compareMode ? 'Comparer · Actif' : 'Comparer'}</span>
-          </button>
+            {compareMode ? 'Comparer · Actif' : 'Comparer'}
+          </Button>
         </div>
 
         {/* Split-Screen Side-by-Side Slot Selector */}
@@ -420,16 +509,17 @@ export const SatelliteView: React.FC<Props> = React.memo(({
                 </div>
               </button>
 
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant="glass"
                 onClick={onSwapCompareIndices}
                 disabled={anySpectralLoading}
                 title="Inverser gauche et droite"
                 aria-label="Inverser les indices gauche et droite"
-                className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/12 flex items-center justify-center text-slate-300 hover:text-white phi-transition disabled:opacity-40 shrink-0"
-              >
-                <MorphIcon icon={ArrowLeftRight} size={13} reducedMotion="user" />
-              </button>
+                icon={<MorphIcon icon={ArrowLeftRight} size={13} reducedMotion="user" />}
+                className="shrink-0"
+              />
 
               <button
                 type="button"
@@ -458,10 +548,10 @@ export const SatelliteView: React.FC<Props> = React.memo(({
           </div>
         )}
 
-        {/* Scope Selector: Zone sélectionnée vs Carte complète */}
+        {/* Scope Selector: Glisse SegmentedControl */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400 font-medium">Périmètre d&apos;application</span>
+            <span className="text-slate-300 font-medium">Périmètre d&apos;application</span>
             <span className="text-[10px] font-mono text-slate-400">
               {spectralScope === 'zone'
                 ? hasSelectedCoords
@@ -470,82 +560,101 @@ export const SatelliteView: React.FC<Props> = React.memo(({
                 : 'Scène complète'}
             </span>
           </div>
-          <div
-            role="group"
-            aria-label="Périmètre d'application de l'indice spectral"
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#050811]/85 border border-white/[0.08]"
-          >
-            <button
-              type="button"
-              onClick={() => onChangeSpectralScope('map')}
-              aria-pressed={spectralScope === 'map'}
-              className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap phi-transition ${
-                spectralScope === 'map'
-                  ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
-                  : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <MorphIcon icon={Maximize2} size={13} reducedMotion="user" />
-              <span>Carte complète</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeSpectralScope('zone')}
-              aria-pressed={spectralScope === 'zone'}
-              className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap phi-transition ${
-                spectralScope === 'zone'
-                  ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
-                  : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <MorphIcon icon={Target} size={13} reducedMotion="user" />
-              <span>Zone sélectionnée</span>
-            </button>
+          <div className="aq-cqi-host">
+            <SegmentedControl
+              size="sm"
+              className="aq-seg-full"
+              items={scopeItems}
+              value={spectralScope}
+              onValueChange={(val) => onChangeSpectralScope(val as SpectralScope)}
+              aria-label="Périmètre d'application de l'indice spectral"
+            />
           </div>
         </div>
 
         {/* Terrain-Adaptive Spectral Suggestion */}
         <div
           aria-label="Suggestion d'indice spectral selon le terrain"
-          className="rounded-xl bg-[#060a14]/75 border border-sky-400/25 p-2.5 space-y-2"
+          className={`rounded-xl bg-[#060a14]/75 border border-sky-400/25 ${
+            isPhone ? 'p-2.5 space-y-1.5' : 'p-2.5 space-y-2'
+          }`}
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">
-                <MorphIcon icon={Wand2} size={13} className="text-sky-400 shrink-0" reducedMotion="user" />
-                <span className="truncate">Suggestion : {terrainSuggestion.terrainType}</span>
+          {isPhone ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">
+                  <MorphIcon icon={Wand2} size={12} className="text-sky-400 shrink-0" reducedMotion="user" />
+                  <span className="truncate">
+                    Conseillé : <strong className="text-white">{terrainSuggestion.index}</strong> ·{' '}
+                    {terrainSuggestion.terrainType}
+                  </span>
+                </div>
+                <p className="text-[10.5px] text-slate-400 line-clamp-1 mt-0.5">
+                  {terrainSuggestion.reason}
+                </p>
               </div>
-              <p className="text-[11px] text-slate-300 leading-snug mt-0.5">{terrainSuggestion.reason}</p>
+              <button
+                type="button"
+                disabled={anySpectralLoading}
+                onClick={() => handlePickIndex(terrainSuggestion.index)}
+                className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-semibold border shrink-0 whitespace-nowrap disabled:opacity-50 ${
+                  targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral'
+                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                    : 'bg-sky-500 text-slate-950 border-sky-400'
+                }`}
+              >
+                {targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral'
+                  ? 'Actif'
+                  : 'Appliquer'}
+              </button>
             </div>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-mono text-slate-400">
-              Recommandé : <strong className="text-white">{terrainSuggestion.index}</strong> · alt. {terrainSuggestion.secondaryIndex}
-            </span>
-            <button
-              type="button"
-              disabled={anySpectralLoading}
-              onClick={() => handlePickIndex(terrainSuggestion.index)}
-              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 phi-transition disabled:opacity-50 ${
-                targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral'
-                  ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/40'
-                  : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
-              }`}
-            >
-              {targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral' ? (
-                <>
-                  <MorphIcon icon={Check} size={12} reducedMotion="user" />
-                  <span>{terrainSuggestion.index} actif</span>
-                </>
-              ) : (
-                <span>Appliquer {terrainSuggestion.index}</span>
-              )}
-            </button>
-          </div>
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">
+                    <MorphIcon icon={Wand2} size={13} className="text-sky-400 shrink-0" reducedMotion="user" />
+                    <span className="truncate">Suggestion : {terrainSuggestion.terrainType}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-snug mt-0.5">{terrainSuggestion.reason}</p>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono text-slate-400">
+                  Recommandé : <strong className="text-white">{terrainSuggestion.index}</strong> · alt. {terrainSuggestion.secondaryIndex}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral' ? 'glass' : 'filled'}
+                  tint={targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral' ? '#34d399' : '#0284c7'}
+                  disabled={anySpectralLoading}
+                  onClick={() => handlePickIndex(terrainSuggestion.index)}
+                  icon={
+                    targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral' ? (
+                      <MorphIcon icon={Check} size={12} reducedMotion="user" />
+                    ) : undefined
+                  }
+                  className="aq-glisse-btn shrink-0"
+                >
+                  {targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral'
+                    ? `${terrainSuggestion.index} actif`
+                    : `Appliquer ${terrainSuggestion.index}`}
+                </Button>
+              </div>
+            </>
+          )}
         </div>
 
-        {/* 8 Quick Apply Spectral Chips */}
-        <div className="grid grid-cols-4 gap-1.5">
+        {/* 8 Quick Apply Spectral Chips (single horizontal scroll row on mobile; 4-col grid on desktop) */}
+        <div
+          className={
+            isPhone
+              ? 'flex flex-nowrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5'
+              : 'grid grid-cols-4 gap-1.5'
+          }
+          data-testid={isPhone ? 'mobile-sat-quick-indices' : undefined}
+        >
           {QUICK_INDICES.map((code) => {
             const isLeft = activeSpectralIndex === code && overlayMode === 'spectral';
             const isRight = compareMode && compareRightIndex === code && overlayMode === 'spectral';
@@ -566,7 +675,9 @@ export const SatelliteView: React.FC<Props> = React.memo(({
                 type="button"
                 disabled={compareMode && compareSlot === 'right' ? compareRightLoading : spectralLoading}
                 onClick={() => handlePickIndex(code)}
-                className={`h-8 rounded-lg font-mono text-[11px] font-semibold border phi-transition disabled:opacity-50 ${chipClass}`}
+                className={`${
+                  isPhone ? 'min-h-[38px] px-3 shrink-0 whitespace-nowrap' : 'h-8'
+                } rounded-lg font-mono text-[11px] font-semibold border phi-transition disabled:opacity-50 ${chipClass}`}
               >
                 {code}
               </button>
@@ -574,32 +685,54 @@ export const SatelliteView: React.FC<Props> = React.memo(({
           })}
         </div>
 
-        {/* Full Water + Active Spectral Indices Select */}
-        {waterIndices.length > 0 && (
-          <select
-            id="water-index-select"
-            name="water_index"
-            aria-label={
-              compareMode
-                ? `Choisir un indice spectral pour ${compareSlot === 'left' ? 'Gauche (A)' : 'Droite (B)'}`
-                : "Choisir un indice spectral d'eau"
-            }
-            value={targetIndexValue}
-            onChange={(e) => handlePickIndex(e.target.value)}
-            className="w-full py-2 px-3 rounded-xl bg-[#070b15]/85 border border-white/12 text-xs text-slate-200 leading-tight focus:border-sky-400"
-          >
-            {!waterIndices.some((idx) => idx.short_name === targetIndexValue) && (
-              <option value={targetIndexValue}>
-                {targetIndexValue} — Indice spectral actif
-              </option>
-            )}
-            {waterIndices.map((idx) => (
-              <option key={idx.short_name} value={idx.short_name}>
-                {idx.short_name} — {idx.long_name}
-              </option>
-            ))}
-          </select>
-        )}
+        {/* Full Water + Active Spectral Indices Selector (collapsed under accordion on mobile) */}
+        {waterSelectItems.length > 0 &&
+          (isPhone ? (
+            <details className="rounded-xl bg-[#050811]/70 border border-white/[0.08] overflow-hidden group">
+              <summary className="min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 cursor-pointer select-none list-none text-xs font-medium text-slate-200">
+                <span className="truncate">
+                  Tous les indices d&apos;eau ({waterSelectItems.length})
+                </span>
+                <MorphIcon
+                  icon={ChevronDown}
+                  size={15}
+                  className="text-slate-400 shrink-0 phi-transition group-open:rotate-180"
+                  reducedMotion="user"
+                />
+              </summary>
+              <div className="px-2.5 pb-2.5 pt-1.5 border-t border-white/[0.06]">
+                <Select
+                  id="water-index-select"
+                  name="water_index"
+                  size="md"
+                  className="aq-glisse-select"
+                  aria-label={
+                    compareMode
+                      ? `Choisir un indice spectral pour ${compareSlot === 'left' ? 'Gauche (A)' : 'Droite (B)'}`
+                      : "Choisir un indice spectral d'eau"
+                  }
+                  items={waterSelectItems}
+                  value={targetIndexValue}
+                  onValueChange={handlePickIndex}
+                />
+              </div>
+            </details>
+          ) : (
+            <Select
+              id="water-index-select"
+              name="water_index"
+              size="md"
+              className="aq-glisse-select"
+              aria-label={
+                compareMode
+                  ? `Choisir un indice spectral pour ${compareSlot === 'left' ? 'Gauche (A)' : 'Droite (B)'}`
+                  : "Choisir un indice spectral d'eau"
+              }
+              items={waterSelectItems}
+              value={targetIndexValue}
+              onValueChange={handlePickIndex}
+            />
+          ))}
 
         {(spectralError || compareRightError) && (
           <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
@@ -638,13 +771,17 @@ export const SatelliteView: React.FC<Props> = React.memo(({
           spectralTile && (
             <div className="rounded-xl bg-[#060a14]/75 border border-white/[0.08] p-3 space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400">Expression Sentinel-2</span>
+                <span className="text-slate-400">
+                  Expression {spectralTile.sensor === 'sentinel-1-rtc' ? 'Sentinel-1 SAR' : spectralTile.sensor === 'landsat-c2-l2' ? 'Landsat TIR' : 'Sentinel-2'}
+                </span>
                 <span className="font-mono text-emerald-300 font-medium truncate">{spectralTile.s2_expression}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">Scène capturée</span>
                 <span className="font-mono text-slate-200 tabular-nums">
-                  {spectralTile.scene_date} · {spectralTile.cloud_cover_pct}% nuages
+                  {spectralTile.sensor === 'sentinel-1-rtc'
+                    ? `${spectralTile.scene_date} · Radar SAR`
+                    : `${spectralTile.scene_date} · ${spectralTile.cloud_cover_pct}% nuages`}
                 </span>
               </div>
               <p className="text-[10px] text-slate-500 font-mono truncate">{spectralTile.source}</p>
@@ -653,14 +790,16 @@ export const SatelliteView: React.FC<Props> = React.memo(({
         )}
       </div>
 
-      {/* Dynamic Spectral Threshold Legend */}
-      <DynamicSpectralLegend
-        activeIndex={activeSpectralIndex}
-        spectralTile={spectralTile}
-        compareMode={compareMode}
-        compareRightIndex={compareRightIndex}
-        compareRightTile={compareRightTile}
-      />
+      {/* Dynamic Spectral Threshold Legend — visible only when spectral mode is active */}
+      {overlayMode === 'spectral' && (
+        <DynamicSpectralLegend
+          activeIndex={activeSpectralIndex}
+          spectralTile={spectralTile}
+          compareMode={compareMode}
+          compareRightIndex={compareRightIndex}
+          compareRightTile={compareRightTile}
+        />
+      )}
 
       {/* Executable Google Earth Engine Script Console */}
       <details open={overlayMode === 'gee'} className="spatial-card rounded-2xl overflow-hidden group">
@@ -679,44 +818,70 @@ export const SatelliteView: React.FC<Props> = React.memo(({
         </summary>
         <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/[0.06] space-y-2.5 bg-[#060a14]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
+            <Button
               type="button"
-              disabled={geeLoading || !geeScriptText.trim()}
+              size="sm"
+              variant="filled"
+              tint="#059669"
+              loading={geeLoading}
+              disabled={!geeScriptText.trim()}
               onClick={() => onExecuteGeeScript(geeScriptText)}
               aria-label="Exécuter le script GEE directement sur la carte"
-              className="h-8 px-3 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              icon={<MorphIcon icon={Play} size={12} strokeWidth={2.4} reducedMotion="user" />}
+              className="aq-glisse-btn"
             >
-              <MorphIcon
-                icon={geeLoading ? Loader2 : Play}
-                size={13}
-                strokeWidth={2.4}
-                className={geeLoading ? 'animate-spin' : ''}
-                reducedMotion="user"
-              />
-              <span>{geeLoading ? 'Exécution...' : 'Exécuter sur la carte'}</span>
-            </button>
+              {geeLoading ? 'Exécution...' : 'Exécuter sur la carte'}
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="glass"
               onClick={handleCopy}
-              className="h-8 px-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-slate-200 text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              icon={<MorphIcon icon={copied ? Check : Copy} size={12} className={copied ? 'text-emerald-400' : ''} reducedMotion="user" />}
+              className="aq-glisse-btn"
             >
-              <MorphIcon icon={copied ? Check : Copy} size={12} className={copied ? 'text-emerald-400' : ''} reducedMotion="user" />
-              <span>{copied ? 'Copié' : 'Copier'}</span>
-            </button>
+              {copied ? 'Copié' : 'Copier'}
+            </Button>
 
             {geeScriptDirty && (
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant="glass"
                 onClick={handleResetGeeTemplate}
                 title="Réinitialiser le script modèle"
                 aria-label="Réinitialiser le script GEE modèle"
-                className="h-8 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+                icon={<MorphIcon icon={RotateCcw} size={12} reducedMotion="user" />}
+                className="aq-glisse-btn"
               >
-                <MorphIcon icon={RotateCcw} size={12} reducedMotion="user" />
-                <span>Modèle</span>
-              </button>
+                Modèle
+              </Button>
             )}
+          </div>
+
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Modèles de scripts GEE exécutables">
+            {(
+              [
+                { id: 's2_rgb', label: 'S2 RGB' },
+                { id: 's2_ndwi', label: 'S2 NDWI' },
+                { id: 'landsat_rgb', label: 'Landsat 9' },
+                { id: 'modis_ndvi', label: 'MODIS NDVI' },
+                { id: 'dem_30m', label: 'DEM 30m' },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setGeeScriptText(buildGeePresetScript(preset.id, mapCenter.lat, mapCenter.lon));
+                  setGeeScriptDirty(true);
+                }}
+                className="h-6 px-2 rounded-lg text-[10px] font-mono font-semibold bg-white/[0.04] text-slate-300 border border-white/[0.08] hover:bg-emerald-500/15 hover:text-emerald-200 hover:border-emerald-400/35 transition-colors"
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
 
           <textarea

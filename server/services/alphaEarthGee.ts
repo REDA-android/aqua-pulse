@@ -10,6 +10,7 @@ export interface AlphaEarthData {
   ndwi_tile_url: string | null;
   smap_soil_tile_url: string;
   ndvi_tile_url: string;
+  ndvi_mid_tile_url?: string | null;
   lst_tile_url: string;
   status_message: string;
   gee_editor_script: string;
@@ -36,9 +37,10 @@ function buildNasaGibsLayers() {
       `SMAP_L4_Analyzed_Root_Zone_Soil_Moisture/default/${d5}/` +
       `GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`,
     ndvi_tile_url:
-      `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/` +
-      `MODIS_Terra_NDVI_8Day/default/${d16}/` +
-      `GoogleMapsCompatible_Level9/{z}/{y}/{x}.png`,
+      'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/' +
+      'MODIS_Aqua_L3_NDVI_Monthly/default/default/' +
+      'GoogleMapsCompatible_Level7/{z}/{y}/{x}.png',
+    ndvi_mid_tile_url: null as string | null,
     lst_tile_url:
       `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/` +
       `MODIS_Terra_L3_Land_Surface_Temp_8Day_Day/default/${d16}/` +
@@ -76,7 +78,7 @@ export function analyzeAlphaEarthGee(
   return {
     mode: 'live_nasa_gibs',
     project_id: getDefaultGeeProject(),
-    dataset_id: 'NASA GIBS (SMAP L4 + MODIS NDVI 8-Day + MODIS LST 8-Day) & GEE AlphaEarth',
+    dataset_id: 'NASA GIBS (SMAP L4 + MODIS Aqua NDVI Mensuel + MODIS LST 8-Day) & Planetary MODIS 13Q1',
     years: [yearStart, yearEnd],
     radius_m: radiusM,
     mean_cosine_drift: null,

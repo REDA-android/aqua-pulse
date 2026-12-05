@@ -116,3 +116,16 @@ test('buildSpectralTimeSeries returns null when fewer than 2 valid NASA POWER po
   };
   assert.equal(buildSpectralTimeSeries(emptyNasa, 'NDWI'), null);
 });
+
+test('buildSpectralTimeSeries keeps WRI, kNDVI, RVI, and BAI strictly non-negative with matching yDomain', () => {
+  const nasa = makeSampleNasaPower();
+  for (const idx of ['WRI', 'kNDVI', 'RVI', 'BAI']) {
+    const res = buildSpectralTimeSeries(nasa, idx);
+    assert.ok(res !== null);
+    assert.ok(res.stats.min >= 0, `${idx} min should be >= 0, got ${res.stats.min}`);
+    assert.ok(res.yDomain[0] >= 0, `${idx} yDomain[0] should be >= 0, got ${res.yDomain[0]}`);
+    assert.ok(res.yDomain[1] >= res.stats.max, `${idx} yDomain[1] should contain max`);
+  }
+  const wri = buildSpectralTimeSeries(nasa, 'WRI')!;
+  assert.ok(wri.stats.max > 0.5 && wri.stats.max <= 1.85);
+});

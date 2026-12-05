@@ -42,14 +42,14 @@ const SpectralTooltip: React.FC<CustomTooltipProps> = ({
   }
 
   const pt = payload[0].payload;
-  const signedVal = `${pt.indexValue >= 0 ? '+' : ''}${pt.indexValue.toFixed(3)}`;
+  const formattedVal = pt.indexValue.toFixed(3);
 
   return (
     <div className="rounded-xl bg-[#060a14]/95 border border-white/15 px-3 py-2 shadow-2xl text-[11px] font-mono space-y-1.5 backdrop-blur-md">
       <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] pb-1">
         <span className="text-slate-400">{pt.date}</span>
         <span className="font-bold tabular-nums" style={{ color: accentColor }}>
-          {indexName} {signedVal}
+          {indexName} {formattedVal}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-[10px] tabular-nums">
@@ -143,11 +143,11 @@ export const SpectralHistoryChart: React.FC<Props> = React.memo(
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-semibold text-white tracking-tight">
-                Dynamique Spectrale {series.indexName} (30j)
+                Tendance {series.indexName} (30j · proxy NASA POWER)
               </h3>
             </div>
             <p className="text-[10.5px] font-mono text-slate-400 truncate">
-              {meta.labelFr} · {nasaPower.window.start.slice(5)} → {nasaPower.window.end.slice(5)} · NASA POWER
+              {meta.labelFr} · {nasaPower.window.start.slice(5)} → {nasaPower.window.end.slice(5)}
             </p>
           </div>
 
@@ -239,7 +239,9 @@ export const SpectralHistoryChart: React.FC<Props> = React.memo(
                 axisLine={false}
                 tickLine={false}
                 width={44}
-                tickFormatter={(val: number) => `${val > 0 ? '+' : ''}${Number(val).toFixed(2)}`}
+                tickFormatter={(val: number) =>
+                  series.yDomain[0] < 0 && val > 0 ? `+${Number(val).toFixed(2)}` : Number(val).toFixed(2)
+                }
               />
 
               <YAxis
@@ -304,14 +306,14 @@ export const SpectralHistoryChart: React.FC<Props> = React.memo(
           <div>
             <p className="text-[10px] text-slate-500">Actuel ({series.indexName})</p>
             <p className="text-xs font-semibold text-white">
-              {stats.latest >= 0 ? '+' : ''}
+              {series.yDomain[0] < 0 && stats.latest > 0 ? '+' : ''}
               {stats.latest.toFixed(3)}
             </p>
           </div>
           <div>
             <p className="text-[10px] text-slate-500">Moyenne 30j</p>
             <p className="text-xs font-semibold text-slate-200">
-              {stats.mean >= 0 ? '+' : ''}
+              {series.yDomain[0] < 0 && stats.mean > 0 ? '+' : ''}
               {stats.mean.toFixed(3)}
             </p>
           </div>
