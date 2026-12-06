@@ -29,6 +29,7 @@ import {
   SemanticRankedCandidate,
 } from '../types';
 import { CheminformaticsPanel } from './CheminformaticsPanel';
+import { buildLabDatasetFilename } from '../config/brand';
 
 interface Props {
   analysis: AnalysisResponse | null;
@@ -222,7 +223,7 @@ export const ScienceLabView: React.FC<Props> = React.memo(
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `aquapulse_dataset_${Date.now()}.${ext}`;
+      a.download = buildLabDatasetFilename(Date.now(), ext);
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };

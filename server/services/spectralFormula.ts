@@ -265,15 +265,30 @@ export function scaleS2Expression(s2Expr: string): string {
   return s2Expr.replace(/\b(B(?:0[1-9]|1[12]|8A))\b/g, '($1*0.0001)');
 }
 
+// Microsoft Planetary Computer TiTiler enforces a strict 384-character expression limit.
+export const TITILER_MAX_EXPR_LENGTH = 384;
+
 /**
  * Sentinel-2 L2A Processing Baseline 04.00+ (Jan 2022 onwards) adds a +1000 DN BOA offset
  * (reflectance = (DN - 1000) / 10000). Without subtracting 1000 before ratio/index math,
  * NDVI, NDWI, BSI, NBR, and all S2 indices compress toward zero and shift colors dramatically.
  * MODIS 43A4 does NOT have this offset, so only wrap Sentinel-2 tile URL expressions.
+ *
+ * When clamping each band via `where(BXX>1000,BXX-1000,1)` exceeds TiTiler's 384-char limit,
+ * automatically switch to the algebraically equivalent compact `(BXX-1000)` form (16 chars shorter
+ * per band occurrence) so complex multi-band formulas (ANDWI, BAIS2, MuWIR, NDDI, etc.) never HTTP 400.
  */
 export function applyS2BoaOffset(s2Expr: string): string {
   if (!s2Expr || s2Expr.includes('where(')) return s2Expr;
-  return s2Expr.replace(/\b(B(?:0[1-9]|1[12]|8A))\b/g, 'where($1>1000,$1-1000,1)');
+  const clamped = s2Expr.replace(/\b(B(?:0[1-9]|1[12]|8A))\b/g, 'where($1>1000,$1-1000,1)');
+  if (clamped.length <= TITILER_MAX_EXPR_LENGTH) {
+    return clamped;
+  }
+  const compact = s2Expr.replace(/\b(B(?:0[1-9]|1[12]|8A))\b/g, '($1-1000)');
+  if (compact.length <= TITILER_MAX_EXPR_LENGTH) {
+    return compact;
+  }
+  return s2Expr;
 }
 
 export function translateFormulaToS2(shortName: string, rawFormula: string): string | null {
@@ -353,6 +368,17 @@ const LANDSAT_BAND_MAP: Record<string, string> = {
   S1: 'where(swir16>7273,swir16*0.0000275-0.2,0.001)',
   S2: 'where(swir22>7273,swir22*0.0000275-0.2,0.001)',
 };
+// Compact linear Collection 2 L2 reflectance scaling (24 chars shorter per band occurrence)
+// used automatically when the clamped `where(...)` form exceeds TiTiler's 384-char limit.
+const LANDSAT_COMPACT_BAND_MAP: Record<string, string> = {
+  A: 'coastal*2.75e-5-0.2',
+  B: 'blue*2.75e-5-0.2',
+  G: 'green*2.75e-5-0.2',
+  R: 'red*2.75e-5-0.2',
+  N: 'nir08*2.75e-5-0.2',
+  S1: 'swir16*2.75e-5-0.2',
+  S2: 'swir22*2.75e-5-0.2',
+};
 const LANDSAT_VALID_ASSETS = new Set([
   'coastal',
   'blue',
@@ -375,28 +401,30 @@ const REFERENCE_THERMAL_KELVIN: Record<keyof typeof REFERENCE_SPECTRA, number> =
   snow: 268,
 };
 
-export function translateFormulaToLandsat(_shortName: string, rawFormula: string): string | null {
-  if (!rawFormula) return null;
-  const expr = rawFormula.replace(/\s+/g, '');
-  if (!/\b(T|T1)\b/.test(expr)) return null;
-  if (/\b(VV|VH|HH|HV|Y|RE1|RE2|RE3|WV|N2)\b/.test(expr)) return null;
-
+function compileLandsatFormula(expr: string, compact: boolean): string | null {
   // Formulas that explicitly divide T/10000 expect T in 0.1K (~3000) so T/10000 ≈ 0.30 (same scale as reflectance);
   // formulas using raw T alongside reflectance expect scaled BT (Kelvin / 1000 ≈ 0.30).
   const hasDiv10000 = /T1?\/10000/.test(expr);
-  const tExpr = hasDiv10000
+  const tExpr = compact
+    ? hasDiv10000
+      ? '(lwir11*0.03418+1490)'
+      : '(lwir11*3.418e-6+0.149)'
+    : hasDiv10000
     ? '(where(lwir11>20000,lwir11*0.00341802+149.0,295.0)*10.0)'
     : '(where(lwir11>20000,lwir11*0.00341802+149.0,295.0)*0.001)';
+  const bandMap = compact ? LANDSAT_COMPACT_BAND_MAP : LANDSAT_BAND_MAP;
 
   const translated = expr.replace(/\b[A-Za-z][A-Za-z0-9]*\b/g, (tok) => {
     if (tok === 'T' || tok === 'T1') return tExpr;
-    if (LANDSAT_BAND_MAP[tok]) return `(${LANDSAT_BAND_MAP[tok]})`;
+    if (bandMap[tok]) return `(${bandMap[tok]})`;
     if (CONST_MAP[tok]) return CONST_MAP[tok];
     if (ALLOWED_FUNCS.has(tok.toLowerCase())) return tok.toLowerCase();
     return tok;
   });
 
-  const ids: string[] = translated.match(/\b[A-Za-z][A-Za-z0-9]*\b/g) ?? [];
+  // Ignore scientific notation `e` inside numeric literals like `2.75e-5`
+  const sanitizedForIds = translated.replace(/\d(?:\.\d+)?e[+-]?\d+/gi, '0');
+  const ids: string[] = sanitizedForIds.match(/\b[A-Za-z][A-Za-z0-9]*\b/g) ?? [];
   if (
     !ids.includes('lwir11') ||
     !ids.every((id) => LANDSAT_VALID_ASSETS.has(id) || ALLOWED_FUNCS.has(id))
@@ -404,6 +432,24 @@ export function translateFormulaToLandsat(_shortName: string, rawFormula: string
     return null;
   }
   return foldConstPowers(translated);
+}
+
+export function translateFormulaToLandsat(_shortName: string, rawFormula: string): string | null {
+  if (!rawFormula) return null;
+  const expr = rawFormula.replace(/\s+/g, '');
+  if (!/\b(T|T1)\b/.test(expr)) return null;
+  if (/\b(VV|VH|HH|HV|Y|RE1|RE2|RE3|WV|N2)\b/.test(expr)) return null;
+
+  const clamped = compileLandsatFormula(expr, false);
+  if (!clamped) return null;
+  if (clamped.length <= TITILER_MAX_EXPR_LENGTH) {
+    return clamped;
+  }
+  const compact = compileLandsatFormula(expr, true);
+  if (compact && compact.length <= TITILER_MAX_EXPR_LENGTH) {
+    return compact;
+  }
+  return null;
 }
 
 export function evaluateLandsatAcrossSpectra(
@@ -437,7 +483,10 @@ export function evaluateLandsatAcrossSpectra(
 
 export function classifyS2Support(shortName: string, rawFormula: string): S2SupportInfo {
   if (CURATED_FORMULAS[shortName]) {
-    return { computable: true, sensor: 'sentinel-2-l2a' };
+    const curatedFinal = applyS2BoaOffset(CURATED_FORMULAS[shortName]);
+    if (curatedFinal.length <= TITILER_MAX_EXPR_LENGTH) {
+      return { computable: true, sensor: 'sentinel-2-l2a' };
+    }
   }
   const expr = (rawFormula || '').replace(/\s+/g, '');
   if (!expr) {
@@ -454,6 +503,12 @@ export function classifyS2Support(shortName: string, rawFormula: string): S2Supp
     if (!s1Expr) {
       return { computable: false, reason: 'Formule Radar SAR incompatible avec Sentinel-1 RTC' };
     }
+    if (s1Expr.length > TITILER_MAX_EXPR_LENGTH) {
+      return {
+        computable: false,
+        reason: `Formule Radar SAR trop longue pour le moteur de tuiles (> ${TITILER_MAX_EXPR_LENGTH} caractères)`,
+      };
+    }
     const evals = Object.values(evaluateS1AcrossSpectra(s1Expr)).filter(
       (v): v is number => v !== null && Number.isFinite(v)
     );
@@ -465,7 +520,10 @@ export function classifyS2Support(shortName: string, rawFormula: string): S2Supp
   if (/\b(T1?|LST)\b/.test(expr)) {
     const l8Expr = translateFormulaToLandsat(shortName, rawFormula);
     if (!l8Expr) {
-      return { computable: false, reason: 'Formule thermique incompatible avec Landsat 8/9 C2 L2' };
+      return {
+        computable: false,
+        reason: `Formule thermique incompatible ou trop longue pour le moteur TiTiler (> ${TITILER_MAX_EXPR_LENGTH} caractères)`,
+      };
     }
     const evals = Object.values(evaluateLandsatAcrossSpectra(rawFormula)).filter(
       (v): v is number => v !== null && Number.isFinite(v)
@@ -481,6 +539,13 @@ export function classifyS2Support(shortName: string, rawFormula: string): S2Supp
   const translated = translateFormulaToS2(shortName, rawFormula);
   if (!translated) {
     return { computable: false, reason: 'Requiert un paramètre externe absent des images satellites (ex. PAR ou indice n)' };
+  }
+  const finalS2Expr = applyS2BoaOffset(translated);
+  if (finalS2Expr.length > TITILER_MAX_EXPR_LENGTH) {
+    return {
+      computable: false,
+      reason: `Formule Sentinel-2 trop longue pour le moteur TiTiler (${finalS2Expr.length} > ${TITILER_MAX_EXPR_LENGTH} caractères)`,
+    };
   }
   // Reject degenerate expressions that collapse to a constant across all land-cover spectra
   const evals = Object.values(evaluateS2AcrossSpectra(translated)).filter(

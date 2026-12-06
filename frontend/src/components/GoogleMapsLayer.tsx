@@ -12,6 +12,7 @@ import {
   useMap,
 } from '@vis.gl/react-google-maps';
 import { AnalysisResponse, MapOverlayMode, SavedAnalysisDoc } from '../types';
+import { APP_BRAND } from '../config/brand';
 
 const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
 
@@ -108,7 +109,7 @@ const GoogleMapsSpectralOverlay: React.FC<{
     }
 
     const imageMapType = new google.maps.ImageMapType({
-      name: 'AQUA-PULSE Spectral Overlay',
+      name: APP_BRAND.spectralOverlayName,
       tileSize: new google.maps.Size(256, 256),
       opacity,
       minZoom: 2,

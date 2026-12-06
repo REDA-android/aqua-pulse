@@ -19,12 +19,19 @@ export interface SpectralIndexItem {
   s2_reason?: string;
 }
 
+export type GeeDatasetCategory =
+  | 'optical-sar'
+  | 'water-soil'
+  | 'climate-relief'
+  | 'landcover';
+
 export interface GeeDatasetItem {
   id: string;
   title: string;
   type: string;
   provider: string;
   tags: string[];
+  categories?: GeeDatasetCategory[];
   docs: string;
   sample_code: string;
   start_date: string;
@@ -32,6 +39,35 @@ export interface GeeDatasetItem {
   executable: boolean;
   execution_engine?: string;
   unavailable_reason?: string;
+}
+
+const CATEGORY_PATTERNS: Record<GeeDatasetCategory, RegExp> = {
+  'optical-sar':
+    /\b(?:optical-sar|optical|sentinel-?[12]|landsat|sar|radar|backscatter|modis|reflectance|rgb|imagery|lidar|hyperspectral|alos|palsar|viirs|aster|naip|planet)\b/i,
+  'water-soil':
+    /\b(?:water-soil|water|hydro(?:logy|graphy|logic)?|river|rivers|lake|lakes|wetland|wetlands|flood|floods|soil|moisture|smap|gpm|imerg|precip(?:itation)?|rain|drought|aquifer|groundwater|watershed|basin|ocean|sea|bathymetry|surface_water|nhd|glacier)\b/i,
+  'climate-relief':
+    /\b(?:climate-relief|climate|temp(?:erature)?|lst|thermal|weather|wind|solar|radiation|precipitation|snow|ndsi|dem|elevation|terrain|slope|aspect|relief|topograph(?:y|ic)|srtm|nasadem|dsm|dtm|chm|canopy|height|carbon|emission|air\s?quality|aerosol|ozone|methane|fire|burn(?:ed)?)\b/i,
+  landcover:
+    /\b(?:landcover|land\s?cover|land\s?use|lulc|worldcover|dynamicworld|forest|tree|trees|vegetation|ndvi|crop|crops|agricult(?:ure|ural)|urban|built|settlement|building|buildings|impervious|grassland|mangrove|ecoregion|biome|mapbiomas)\b/i,
+};
+
+export function classifyGeeDatasetCategories(input: {
+  id: string;
+  title: string;
+  provider: string;
+  tags: string[];
+}): GeeDatasetCategory[] {
+  const haystack = `${input.id} ${input.title} ${input.provider} ${input.tags.join(' ')}`;
+  const categories: GeeDatasetCategory[] = [];
+  for (const [cat, re] of Object.entries(CATEGORY_PATTERNS) as Array<
+    [GeeDatasetCategory, RegExp]
+  >) {
+    if (re.test(haystack)) {
+      categories.push(cat);
+    }
+  }
+  return categories;
 }
 
 let indicesCache: SpectralIndexItem[] | null = null;
@@ -283,7 +319,10 @@ export async function loadGeeDatasets(): Promise<GeeDatasetItem[]> {
     const rawList = (await resp.json()) as Record<string, unknown>[];
 
     const seenIds = new Set(FLAGSHIP_GEE_DATASETS.map((d) => d.id.toLowerCase()));
-    const items: GeeDatasetItem[] = [...FLAGSHIP_GEE_DATASETS];
+    const items: GeeDatasetItem[] = FLAGSHIP_GEE_DATASETS.map((item) => ({
+      ...item,
+      categories: classifyGeeDatasetCategories(item),
+    }));
     for (const d of rawList) {
       if (!d || typeof d !== 'object') continue;
       const id = String(d.id ?? '');
@@ -302,12 +341,16 @@ export async function loadGeeDatasets(): Promise<GeeDatasetItem[]> {
       }
 
       const support = classifyGeeDatasetSupport(id, type);
+      const title = String(d.title ?? (id || 'Dataset'));
+      const provider = String(d.provider ?? '');
+      const categories = classifyGeeDatasetCategories({ id, title, provider, tags });
       items.push({
         id,
-        title: String(d.title ?? (id || 'Dataset')),
+        title,
         type,
-        provider: String(d.provider ?? ''),
+        provider,
         tags: tags.slice(0, 6),
+        categories,
         docs: String(d.docs ?? ''),
         sample_code: String(d.sample_code ?? ''),
         start_date: String(d.start_date ?? ''),
@@ -336,13 +379,17 @@ export async function querySpectralIndices(
   q = '',
   domain = 'all',
   limit = 30,
-  offset = 0
+  offset = 0,
+  computableOnly = false
 ) {
   const allItems = await loadSpectralIndices();
   const ql = q.trim().toLowerCase();
   const dom = domain.trim().toLowerCase();
 
   const filtered = allItems.filter((item) => {
+    if (computableOnly && !item.s2_computable) {
+      return false;
+    }
     if (dom && dom !== 'all' && item.application_domain.toLowerCase() !== dom) {
       return false;
     }
@@ -353,9 +400,11 @@ export async function querySpectralIndices(
     return true;
   });
 
-  const domains = Array.from(new Set(allItems.map((i) => i.application_domain))).sort();
+  const domainPool = computableOnly ? allItems.filter((i) => i.s2_computable) : allItems;
+  const domains = Array.from(new Set(domainPool.map((i) => i.application_domain))).sort();
   return {
     total_catalog: allItems.length,
+    total_computable: allItems.filter((i) => i.s2_computable).length,
     total_matched: filtered.length,
     domains,
     items: filtered.slice(offset, offset + limit),
@@ -376,8 +425,9 @@ export async function queryGeeDatasets(
     if (cat === 'executable') {
       if (!item.executable) return false;
     } else if (cat && cat !== 'all') {
-      const tagMatch = item.tags.some((t) => t.toLowerCase() === cat);
-      if (!tagMatch) return false;
+      const hasSemanticCategory = item.categories?.some((c) => c === cat) ?? false;
+      const hasExactTag = item.tags.some((t) => t.toLowerCase() === cat);
+      if (!hasSemanticCategory && !hasExactTag) return false;
     }
     if (ql) {
       const hay = `${item.title} ${item.id} ${item.provider} ${item.tags.join(' ')} ${item.execution_engine ?? ''}`.toLowerCase();
@@ -386,8 +436,12 @@ export async function queryGeeDatasets(
     return true;
   });
 
+  // Keep live Open-Cloud executable datasets first within every category & search result
+  filtered.sort((a, b) => Number(Boolean(b.executable)) - Number(Boolean(a.executable)));
+
   return {
     total_catalog: allItems.length,
+    total_executable: allItems.filter((i) => i.executable).length,
     total_matched: filtered.length,
     items: filtered.slice(offset, offset + limit),
   };
@@ -396,9 +450,13 @@ export async function queryGeeDatasets(
 export async function getCatalogStats() {
   const [indices, datasets] = await Promise.all([loadSpectralIndices(), loadGeeDatasets()]);
   const waterCount = indices.filter((i) => i.application_domain.toLowerCase() === 'water').length;
+  const computableCount = indices.filter((i) => i.s2_computable).length;
+  const executableCount = datasets.filter((d) => d.executable).length;
   return {
     spectral_indices_total: indices.length,
+    spectral_indices_computable: computableCount,
     water_indices_total: waterCount,
     gee_datasets_total: datasets.length,
+    gee_datasets_executable: executableCount,
   };
 }

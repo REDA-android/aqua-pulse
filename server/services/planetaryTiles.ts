@@ -3,6 +3,7 @@ import { loadSpectralIndices } from './catalogService.ts';
 import {
   CURATED_DOMAINS,
   CURATED_FORMULAS,
+  TITILER_MAX_EXPR_LENGTH,
   type SpectralSensor,
   applyS2BoaOffset,
   classifyS2Support,
@@ -578,7 +579,7 @@ async function computeLiveSpectralTile(
       long_name: longName,
       domain,
       sensor: 'sentinel-1-rtc',
-      min_zoom: 6,
+      min_zoom: 8,
       formula: rawFormula,
       s2_expression: s1Expr,
       used_s2_fallback: false,
@@ -647,7 +648,7 @@ async function computeLiveSpectralTile(
       long_name: longName,
       domain,
       sensor: 'landsat-c2-l2',
-      min_zoom: 6,
+      min_zoom: 8,
       formula: rawFormula,
       s2_expression: l8Expr,
       used_s2_fallback: false,
@@ -690,7 +691,9 @@ async function computeLiveSpectralTile(
     !isExactModis13Q1 && hasModisCompatibleBands(expression)
       ? translateS2ToModisExpression(expression)
       : null;
-  const canUseDirectModis43A4 = Boolean(directModisExpr && directModisExpr.length <= 480);
+  const canUseDirectModis43A4 = Boolean(
+    directModisExpr && directModisExpr.length <= TITILER_MAX_EXPR_LENGTH
+  );
 
   // Register/fetch global mosaics first (0ms once warmed at boot); skip slow single-scene STAC search in 'map' mode
   const [mosaicId, modisMosaicId, modis13Q1Id] = await Promise.all([
@@ -787,7 +790,7 @@ async function computeLiveSpectralTile(
     throw err;
   }
 
-  const minZoom = globalWorldTileUrl || globalMidTileUrl ? 2 : 7;
+  const minZoom = globalWorldTileUrl ? 2 : globalMidTileUrl ? 5 : 9;
 
   return {
     index: shortName,

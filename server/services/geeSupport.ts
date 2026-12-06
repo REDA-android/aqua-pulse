@@ -114,7 +114,12 @@ export function classifyGeeDatasetSupport(
     };
   }
 
-  if (dsUpper === 'GOOGLE/DYNAMICWORLD/V1' || dsUpper === 'IO/LULC/ANNUAL_V02') {
+  if (
+    dsUpper === 'GOOGLE/DYNAMICWORLD/V1' ||
+    dsUpper === 'IO/LULC/ANNUAL_V02' ||
+    dsUpper === 'PROJECTS/SAT-IO/OPEN-DATASETS/LANDCOVER/ESRI_GLOBAL-LULC_10M' ||
+    dsUpper === 'PROJECTS/SAT-IO/OPEN-DATASETS/LANDCOVER/ESRI_GLOBAL-LULC_10M_TS'
+  ) {
     return {
       executable: true,
       mode: 'dynamic_world',

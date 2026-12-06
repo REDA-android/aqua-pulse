@@ -24,6 +24,7 @@ import {
 } from 'lucide';
 import { AnalysisResponse, AoiDrawMode, AoiPolygon, BasemapId, StudioTab } from '../../types';
 import { SheetDetent } from '../../utils/viewportLayout';
+import { APP_BRAND } from '../../config/brand';
 import { PhoneBasemapSheet } from './PhoneBasemapSheet';
 
 interface Props {
@@ -76,7 +77,7 @@ interface Props {
 }
 
 const TAB_TITLES: Record<StudioTab, string> = {
-  telemetry: 'Analyse hydrique',
+  telemetry: 'Analyse terrain',
   satellite: 'Couches satellite',
   monitoring: 'Veille & AOI',
   catalog: 'Catalogue d’indices',
@@ -238,7 +239,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
             {/* Compact Brand Pill */}
             <div className="pointer-events-auto h-11 px-3.5 rounded-2xl bg-[#070c18]/85 backdrop-blur-xl border border-white/15 shadow-lg flex items-center min-w-0">
               <span className="text-xs font-bold tracking-tight text-white whitespace-nowrap">
-                AQUA-PULSE
+                {APP_BRAND.name}
               </span>
             </div>
 
@@ -631,19 +632,27 @@ export const PhoneShell: React.FC<Props> = React.memo(
               style={{
                 paddingBottom: voiceFullscreenActive
                   ? '0px'
-                  : 'calc(88px + env(safe-area-inset-bottom))',
+                  : 'calc(92px + env(safe-area-inset-bottom))',
               }}
             >
               {assistantScreen}
             </div>
           ) : (
-            <main
-              role="main"
-              style={{ paddingBottom: 'calc(100px + env(safe-area-inset-bottom))' }}
-              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3 space-y-3"
-            >
-              {studioContent}
-            </main>
+            <div className="relative flex-1 min-h-0 flex flex-col">
+              <main
+                role="main"
+                style={{ paddingBottom: 'calc(114px + env(safe-area-inset-bottom))' }}
+                className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3 space-y-3"
+              >
+                {studioContent}
+              </main>
+              {!voiceFullscreenActive && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#050811] via-[#050811]/88 to-transparent"
+                />
+              )}
+            </div>
           )}
         </section>
 

@@ -21,6 +21,8 @@ export interface GlobeOverlayConfig {
 
 interface Props {
   basemap: BasemapId;
+  appleSatelliteUrl?: string | null;
+  appleHybridUrl?: string | null;
   overlayMode: MapOverlayMode;
   overlayConfig: GlobeOverlayConfig;
   opacity: number;
@@ -44,27 +46,41 @@ const TERRARIUM_DEM_TILES = [
   'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
 ];
 
-function resolveGlobeBasemapTile(basemap: BasemapId): { tiles: string[]; maxzoom: number } {
+function resolveGlobeBasemapTile(
+  basemap: BasemapId,
+  appleSatelliteUrl?: string | null
+): { tiles: string[]; tileSize: number; maxzoom: number } {
+  if (basemap === 'apple4k' && appleSatelliteUrl) {
+    return {
+      tiles: [appleSatelliteUrl],
+      tileSize: 512,
+      maxzoom: 19,
+    };
+  }
   if (basemap === 'sentinel2') {
     return {
       tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'],
+      tileSize: 256,
       maxzoom: 13,
     };
   }
   if (basemap === 'dark') {
     return {
       tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
+      tileSize: 256,
       maxzoom: 18,
     };
   }
   if (basemap === 'osm') {
     return {
       tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
       maxzoom: 18,
     };
   }
   return {
     tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+    tileSize: 256,
     maxzoom: 18,
   };
 }
@@ -92,6 +108,8 @@ function toGlobeSafeTileUrl(tileUrl: string): string {
 
 export const Globe3DLayer: React.FC<Props> = ({
   basemap,
+  appleSatelliteUrl = null,
+  appleHybridUrl = null,
   overlayMode,
   overlayConfig,
   opacity,
@@ -162,7 +180,7 @@ export const Globe3DLayer: React.FC<Props> = ({
     const safeLat = Number.isFinite(initialCenter.lat) ? initialCenter.lat : 31;
     const safeZoom = Number.isFinite(initialZoom) ? Math.max(2, Math.min(14, initialZoom)) : 5;
 
-    const baseCfg = resolveGlobeBasemapTile(basemap);
+    const baseCfg = resolveGlobeBasemapTile(basemap, appleSatelliteUrl);
     let map: maplibregl.Map;
     try {
       map = new maplibregl.Map({
@@ -194,7 +212,7 @@ export const Globe3DLayer: React.FC<Props> = ({
             'aq-basemap': {
               type: 'raster',
               tiles: baseCfg.tiles,
-              tileSize: 256,
+              tileSize: baseCfg.tileSize,
               maxzoom: baseCfg.maxzoom,
             },
           },
@@ -267,8 +285,14 @@ export const Globe3DLayer: React.FC<Props> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleLoaded) return;
-    const baseCfg = resolveGlobeBasemapTile(basemap);
+    const baseCfg = resolveGlobeBasemapTile(basemap, appleSatelliteUrl);
     try {
+      if (map.getLayer('aq-basemap-hybrid-layer')) {
+        map.removeLayer('aq-basemap-hybrid-layer');
+      }
+      if (map.getSource('aq-basemap-hybrid')) {
+        map.removeSource('aq-basemap-hybrid');
+      }
       if (map.getLayer('aq-basemap-layer')) {
         map.removeLayer('aq-basemap-layer');
       }
@@ -278,7 +302,7 @@ export const Globe3DLayer: React.FC<Props> = ({
       map.addSource('aq-basemap', {
         type: 'raster',
         tiles: baseCfg.tiles,
-        tileSize: 256,
+        tileSize: baseCfg.tileSize,
         maxzoom: baseCfg.maxzoom,
       });
       const beforeId = OVERLAY_LAYER_IDS.find((id) => Boolean(map.getLayer(id)));
@@ -290,10 +314,26 @@ export const Globe3DLayer: React.FC<Props> = ({
         },
         beforeId
       );
+      if (basemap === 'apple4k' && appleHybridUrl) {
+        map.addSource('aq-basemap-hybrid', {
+          type: 'raster',
+          tiles: [appleHybridUrl],
+          tileSize: 512,
+          maxzoom: 19,
+        });
+        map.addLayer(
+          {
+            id: 'aq-basemap-hybrid-layer',
+            type: 'raster',
+            source: 'aq-basemap-hybrid',
+          },
+          beforeId
+        );
+      }
     } catch {
       // Ignore transient style update errors
     }
-  }, [basemap, styleLoaded]);
+  }, [basemap, appleSatelliteUrl, appleHybridUrl, styleLoaded]);
 
   // Sync 3D Terrain Exaggeration toggle (register DEM source lazily on first enable)
   useEffect(() => {
@@ -389,13 +429,15 @@ export const Globe3DLayer: React.FC<Props> = ({
           );
           hiResMinZ =
             overlayMode === 'spectral' && Boolean(overlayConfig.mosaicUrl)
-              ? !hasMid && overlayConfig.minZoom && overlayConfig.minZoom < 9
+              ? !hasMid && !hasWorld && overlayConfig.minZoom && overlayConfig.minZoom < 9
                 ? overlayConfig.minZoom
+                : !hasMid && hasWorld
+                ? Math.max(5, overlayConfig.minZoom ?? 5)
                 : 9
               : hasMid
               ? 9
               : hasWorld
-              ? 5
+              ? Math.max(5, overlayConfig.minZoom ?? 5)
               : overlayConfig.minZoom ?? (isPcTile ? 6 : 2);
           addRasterTier(
             'aq-overlay-primary',
@@ -498,10 +540,10 @@ export const Globe3DLayer: React.FC<Props> = ({
       return;
     }
 
-    const isCoarseGlobal = geeExecution.max_native_zoom <= 7;
+    const isCoarseGlobal = geeExecution.max_native_zoom <= 8;
     const rawZoom = Number.isFinite(geeExecution.zoom) ? geeExecution.zoom : 10;
     const targetZoom = isCoarseGlobal
-      ? Math.max(5, Math.min(7, rawZoom))
+      ? Math.max(5, Math.min(geeExecution.max_native_zoom, rawZoom))
       : Math.max(9, Math.min(12, rawZoom));
 
     map.flyTo({

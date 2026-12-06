@@ -1,5 +1,12 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, User } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  User,
+  UserCredential,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -44,6 +51,73 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('https://www.googleapis.com/auth/earthengine');
+
+// Dedicated Google Auth provider requesting official Google Earth Engine API scope
+const geeGoogleProvider = new GoogleAuthProvider();
+geeGoogleProvider.addScope('https://www.googleapis.com/auth/earthengine');
+geeGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Strictly in-memory OAuth access token cache (never stored in localStorage or sessionStorage)
+let cachedGeeAccessToken: string | null = null;
+const geeTokenListeners = new Set<(token: string | null) => void>();
+
+function notifyGeeTokenListeners(): void {
+  for (const listener of geeTokenListeners) {
+    listener(cachedGeeAccessToken);
+  }
+}
+
+export function setGeeAccessToken(token: string | null): void {
+  const normalized = token && token.trim() ? token.trim() : null;
+  if (cachedGeeAccessToken === normalized) return;
+  cachedGeeAccessToken = normalized;
+  notifyGeeTokenListeners();
+}
+
+export function subscribeGeeAccessToken(listener: (token: string | null) => void): () => void {
+  geeTokenListeners.add(listener);
+  return () => {
+    geeTokenListeners.delete(listener);
+  };
+}
+
+export function cacheGeeCredentialFromResult(result: UserCredential): string | null {
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = credential?.accessToken ?? null;
+  if (accessToken) {
+    setGeeAccessToken(accessToken);
+  }
+  return accessToken;
+}
+
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    setGeeAccessToken(null);
+  }
+});
+
+export async function signInWithGoogleEarthEngine(): Promise<{
+  user: User;
+  accessToken: string;
+}> {
+  const result = await signInWithPopup(auth, geeGoogleProvider);
+  const accessToken = cacheGeeCredentialFromResult(result);
+  if (!accessToken) {
+    throw new Error(
+      "Impossible d'obtenir le jeton OAuth Google Earth Engine. Réessayez en autorisant l'accès Earth Engine."
+    );
+  }
+  return { user: result.user, accessToken };
+}
+
+export function getGeeAccessToken(): string | null {
+  return cachedGeeAccessToken;
+}
+
+export function clearGeeAccessToken(): void {
+  setGeeAccessToken(null);
+}
 
 const createdChatSessions = new Set<string>();
 const knownSavedAnalysisIds = new Set<string>();
@@ -266,7 +340,7 @@ export async function persistChatTurn(params: {
   const sessionRef = doc(db, 'chatSessions', safeSessionId);
 
   try {
-    const safeTitle = truncateNonEmpty(params.title, BLUEPRINT_LIMITS.CHAT_TITLE_MAX, 'Session AQUA-PULSE');
+    const safeTitle = truncateNonEmpty(params.title, BLUEPRINT_LIMITS.CHAT_TITLE_MAX, 'Session TERRA-PULSE');
     const safePlace = params.placeName
       ? params.placeName.trim().slice(0, BLUEPRINT_LIMITS.PLACE_NAME_MAX)
       : undefined;

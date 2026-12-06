@@ -1,4 +1,5 @@
 import React from 'react';
+import { APP_BRAND } from '../config/brand';
 
 interface State {
   hasError: boolean;
@@ -19,7 +20,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
-    console.error('AQUA-PULSE ErrorBoundary:', error);
+    console.error(`${APP_BRAND.name} ErrorBoundary:`, error);
   }
 
   handleReload = () => {
@@ -31,7 +32,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       return (
         <div className="min-h-screen w-full bg-[#050811] text-slate-100 flex items-center justify-center p-6">
           <div className="max-w-md w-full spatial-panel rounded-2xl p-6 space-y-4 border border-rose-500/30">
-            <h1 className="text-base font-bold text-white">AQUA-PULSE — Récupération d'erreur</h1>
+            <h1 className="text-base font-bold text-white">{APP_BRAND.name} — Récupération d'erreur</h1>
             <p className="text-xs text-slate-300 leading-relaxed break-words">
               {this.state.message}
             </p>

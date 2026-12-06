@@ -1,6 +1,7 @@
 import {
   AdductSummaryResponse,
   AnalysisResponse,
+  AppleMapsTokenResponse,
   CatalogStats,
   ChemicalSearchResult,
   CheminformaticsWorkflowOutput,
@@ -9,6 +10,8 @@ import {
   DocumentAnalysisResponse,
   EarthScienceProfile,
   GeocodeResult,
+  GeeCloudStatusResponse,
+  GeeCloudVerifyResponse,
   GeeDatasetItem,
   GeeExecutionResult,
   GemmaAdvisorData,
@@ -280,8 +283,10 @@ export async function fetchSpectralIndices(params: {
   domain?: string;
   limit?: number;
   offset?: number;
+  computable?: boolean;
 }): Promise<{
   total_catalog: number;
+  total_computable?: number;
   total_matched: number;
   domains: string[];
   items: SpectralIndexItem[];
@@ -291,6 +296,7 @@ export async function fetchSpectralIndices(params: {
   if (params.domain) qs.set('domain', params.domain);
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.offset) qs.set('offset', String(params.offset));
+  if (params.computable) qs.set('computable', 'true');
   const key = qs.toString();
 
   return spectralIndicesQueryCache.getOrFetch(key, async () => {
@@ -322,15 +328,67 @@ export async function fetchGeeDatasets(params: {
   });
 }
 
+export async function fetchGeeCloudStatus(): Promise<GeeCloudStatusResponse> {
+  try {
+    const res = await fetch('/api/gee/status');
+    if (!res.ok) {
+      return { serverConfigured: false, mode: 'none', defaultProjectId: null };
+    }
+    return (await res.json()) as GeeCloudStatusResponse;
+  } catch {
+    return { serverConfigured: false, mode: 'none', defaultProjectId: null };
+  }
+}
+
+export async function verifyGeeCloudConnection(params: {
+  projectId: string;
+  accessToken?: string | null;
+}): Promise<GeeCloudVerifyResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (params.accessToken) {
+    headers.Authorization = `Bearer ${params.accessToken}`;
+  }
+  const res = await fetch('/api/gee/verify', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ projectId: params.projectId }),
+  });
+  return parseJsonResponse<GeeCloudVerifyResponse>(
+    res,
+    'Impossible de vérifier la connexion Google Earth Engine Cloud'
+  );
+}
+
 export async function executeGeeScript(params: {
   script: string;
   latitude: number;
   longitude: number;
+  projectId?: string | null;
+  accessToken?: string | null;
+  datasetId?: string;
+  datasetType?: string;
+  datasetTitle?: string;
 }): Promise<GeeExecutionResult> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (params.accessToken) {
+    headers.Authorization = `Bearer ${params.accessToken}`;
+  }
   const res = await fetch('/api/gee/execute', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
+    headers,
+    body: JSON.stringify({
+      script: params.script,
+      latitude: params.latitude,
+      longitude: params.longitude,
+      projectId: params.projectId || undefined,
+      datasetId: params.datasetId || undefined,
+      datasetType: params.datasetType || undefined,
+      datasetTitle: params.datasetTitle || undefined,
+    }),
   });
   return parseJsonResponse<GeeExecutionResult>(res, 'Erreur exécution du script GEE');
 }
@@ -550,5 +608,46 @@ export async function evaluateWatchZonesApi(
     'Évaluation des alertes impossible'
   );
 }
+
+const appleMapsTokenCache = new ClientTtlCache<AppleMapsTokenResponse>({
+  namespace: 'apple_maps_token',
+  ttlMs: 8 * 60 * 1000, // 8 min
+  maxEntries: 2,
+  persistSession: false,
+});
+
+export async function fetchAppleMapsToken(
+  forceRefresh = false
+): Promise<AppleMapsTokenResponse> {
+  const fetcher = async (): Promise<AppleMapsTokenResponse> => {
+    try {
+      const qs = forceRefresh ? '?refresh=1' : '';
+      const res = await fetch(`/api/maps/apple-token${qs}`);
+      if (!res.ok) {
+        return { active: false, satelliteUrl: null, hybridUrl: null };
+      }
+      const data = (await res.json()) as AppleMapsTokenResponse;
+      return {
+        active: Boolean(data?.active && data?.satelliteUrl),
+        satelliteUrl: data?.satelliteUrl ?? null,
+        hybridUrl: data?.hybridUrl ?? null,
+        fetchedAt: data?.fetchedAt,
+      };
+    } catch {
+      return { active: false, satelliteUrl: null, hybridUrl: null };
+    }
+  };
+
+  if (forceRefresh) {
+    const fresh = await fetcher();
+    if (fresh.active) {
+      appleMapsTokenCache.set('default', fresh);
+    }
+    return fresh;
+  }
+
+  return appleMapsTokenCache.getOrFetch('default', fetcher);
+}
+
 
 

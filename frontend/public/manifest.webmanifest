@@ -1,7 +1,7 @@
 {
-  "name": "AQUA-PULSE | Planetary Hydric Intelligence",
-  "short_name": "AQUA-PULSE",
-  "description": "Mobile early-warning system for water scarcity & drought powered by AlphaEarth 64D, NASA POWER, WeatherNext & Gemma 3.",
+  "name": "TERRA-PULSE | Spatial Hydric Intelligence",
+  "short_name": "TERRA-PULSE",
+  "description": "Studio géospatial temps réel : Sentinel-2, AlphaEarth 64D, NASA POWER, WeatherNext, 280+ Indices Spectraux & Gemma 3.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#020617",

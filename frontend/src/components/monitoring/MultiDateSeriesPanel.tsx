@@ -163,18 +163,19 @@ export const MultiDateSeriesPanel: React.FC<Props> = React.memo(
                 </p>
               </div>
             </div>
-            <Button
-              type="button"
-              variant="filled"
-              tint="#0284c7"
-              size="sm"
-              loading={loading}
-              onClick={() => void runQuery()}
-              icon={<MorphIcon icon={RefreshCw} size={12} reducedMotion="user" />}
-              className="aq-glisse-btn shrink-0"
-            >
-              Analyser
-            </Button>
+            {series && (
+              <Button
+                type="button"
+                variant="glass"
+                size="sm"
+                loading={loading}
+                onClick={() => void runQuery()}
+                icon={<MorphIcon icon={RefreshCw} size={12} reducedMotion="user" />}
+                className="aq-glisse-btn shrink-0"
+              >
+                Actualiser
+              </Button>
+            )}
           </div>
 
           {/* Index & Horizon selectors */}
@@ -240,15 +241,17 @@ export const MultiDateSeriesPanel: React.FC<Props> = React.memo(
         )}
 
         {!loading && !series && !error && (
-          <div className="spatial-card rounded-2xl p-4 text-center space-y-2">
+          <div className="spatial-card rounded-2xl p-4 text-center space-y-3">
             <p className="text-xs text-slate-300 leading-relaxed">
               Lancez une extraction multi-dates sur <strong className="text-white">{indexCode}</strong> pour détecter les anomalies saisonnières (Z-score) et comparer deux dates Avant / Après sur la carte.
             </p>
             <Button
               type="button"
               variant="glass"
+              tint="#38bdf8"
               size="sm"
               onClick={() => void runQuery()}
+              icon={<MorphIcon icon={RefreshCw} size={12} reducedMotion="user" />}
               className="aq-glisse-btn"
             >
               Extraire {months} mois de scènes STAC

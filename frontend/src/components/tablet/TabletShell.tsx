@@ -9,6 +9,7 @@ import {
   UploadCloud,
 } from 'lucide';
 import { StudioTab } from '../../types';
+import { APP_BRAND } from '../../config/brand';
 import {
   computeLandscapeSplit,
   LandscapeSplitMode,
@@ -97,7 +98,7 @@ export const TabletShell: React.FC<Props> = React.memo(
               >
                 <div
                   className="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-sm shrink-0"
-                  title="AQUA-PULSE Tablette"
+                  title={`${APP_BRAND.name} Tablette`}
                 >
                   <MorphIcon
                     icon={searching || isLoading ? Loader2 : headerMorphIcon}

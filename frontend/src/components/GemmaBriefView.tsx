@@ -32,15 +32,15 @@ export const GemmaBriefView: React.FC<Props> = React.memo(({
   if (!data) {
     return (
       <section aria-labelledby="gemma-heading" className="space-y-3.5">
-        <div className="py-8 px-4 text-center space-y-2.5">
-          <div className="w-12 h-12 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center mx-auto text-slate-400">
-            <MorphIcon icon={Sparkles} size={22} strokeWidth={1.8} reducedMotion="user" />
+        <div className="spatial-card rounded-2xl p-5 text-center space-y-2.5">
+          <div className="w-11 h-11 rounded-2xl bg-emerald-500/12 border border-emerald-400/25 flex items-center justify-center mx-auto text-emerald-300">
+            <MorphIcon icon={Sparkles} size={20} strokeWidth={1.8} reducedMotion="user" />
           </div>
-          <h2 id="gemma-heading" className="text-sm font-bold text-white">
+          <h2 id="gemma-heading" className="text-[15px] font-bold text-white">
             Briefing terrain en attente
           </h2>
-          <p className="text-xs text-slate-400 leading-relaxed max-w-[260px] mx-auto">
-            Sélectionnez une zone sur la carte pour générer le plan d&apos;action hydrique basé sur NASA POWER &amp; WeatherNext.
+          <p className="text-xs text-slate-400 leading-relaxed max-w-[270px] mx-auto">
+            Sélectionnez une zone sur la carte pour générer la synthèse terrain climat, sols et environnement.
           </p>
         </div>
       </section>

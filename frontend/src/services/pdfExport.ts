@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import type { AnalysisResponse, LiveSpectralTile } from '../types';
 import { buildSpectralTimeSeries } from '../utils/spectralTimeSeries';
 import { getSpectralLegendSpec, recommendSpectralIndex, SpectralScope } from '../utils/spectralAdvisor';
+import { APP_BRAND, buildPdfReportFilename } from '../config/brand';
 
 export interface PdfReportOptions {
   activeSpectralIndex?: string;
@@ -29,22 +30,11 @@ export function pdfSafe(text: string): string {
     .replace(/…/g, '...');
 }
 
-function slugifyFileName(name: string): string {
-  return (
-    name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 42) || 'zone'
-  );
-}
-
 /**
- * Renders the crisp AQUA-PULSE app icon (sky-to-emerald gradient badge + water/pulse emblem)
+ * Renders the crisp TERRA-PULSE app icon (sky-to-emerald gradient badge + planetary orbital emblem)
  * onto an offscreen canvas so jsPDF embeds the authentic brand logo in the report header.
  */
-export function createAquaPulseLogoPngDataUrl(): string | null {
+export function createTerraPulseLogoPngDataUrl(): string | null {
   if (typeof document === 'undefined') return null;
   const size = 192;
   const canvas = document.createElement('canvas');
@@ -73,29 +63,40 @@ export function createAquaPulseLogoPngDataUrl(): string | null {
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Inner water droplet silhouette in deep navy (#080d18)
+  // Inner deep-navy planetary globe (#080d18)
   ctx.fillStyle = '#080d18';
   ctx.beginPath();
-  ctx.moveTo(96, 36);
-  ctx.bezierCurveTo(132, 82, 144, 108, 144, 124);
-  ctx.arc(96, 124, 48, 0, Math.PI, false);
-  ctx.bezierCurveTo(48, 108, 60, 82, 96, 36);
-  ctx.closePath();
+  ctx.arc(96, 96, 52, 0, Math.PI * 2);
   ctx.fill();
 
-  // Hydro-pulse ECG wave across droplet
-  ctx.strokeStyle = '#e0f2fe';
-  ctx.lineWidth = 10;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  // Meridians & equator lines
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+  ctx.lineWidth = 4.5;
   ctx.beginPath();
-  ctx.moveTo(62, 124);
-  ctx.lineTo(78, 124);
-  ctx.lineTo(89, 102);
-  ctx.lineTo(101, 142);
-  ctx.lineTo(112, 118);
-  ctx.lineTo(130, 124);
+  ctx.ellipse(96, 96, 24, 50, 0, 0, Math.PI * 2);
   ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(46, 96);
+  ctx.lineTo(146, 96);
+  ctx.stroke();
+
+  // Tilted orbital satellite ring
+  ctx.save();
+  ctx.translate(96, 96);
+  ctx.rotate(-0.36);
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 74, 26, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Spectral pulse center node
+  ctx.fillStyle = '#34d399';
+  ctx.beginPath();
+  ctx.arc(96, 96, 11, 0, Math.PI * 2);
+  ctx.fill();
 
   return canvas.toDataURL('image/png');
 }
@@ -136,7 +137,7 @@ export function buildHydricPdfDocument(
   doc.setFillColor(56, 189, 248);
   doc.rect(0, 36, pageW, 1.2, 'F');
 
-  const logoPng = createAquaPulseLogoPngDataUrl();
+  const logoPng = createTerraPulseLogoPngDataUrl();
   const textStartX = logoPng ? margin + 17 : margin;
   if (logoPng) {
     doc.addImage(logoPng, 'PNG', margin, 8, 13.5, 13.5);
@@ -146,13 +147,13 @@ export function buildHydricPdfDocument(
     doc.setTextColor(8, 13, 24);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.text('AP', margin + 6.75, 16.5, { align: 'center' });
+    doc.text(APP_BRAND.initials, margin + 6.75, 16.5, { align: 'center' });
   }
 
   doc.setTextColor(56, 189, 248);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.text('AQUA-PULSE | RAPPORT SCIENTIFIQUE HYDRIQUE & SPECTRAL', textStartX, 11.5);
+  doc.text(APP_BRAND.pdfHeaderLine, textStartX, 11.5);
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(15);
@@ -647,7 +648,7 @@ export function buildHydricPdfDocument(
     doc.setFontSize(7);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      pdfSafe('AQUA-PULSE | Sources : NASA POWER, NASA GIBS SMAP L4, Open-Meteo/WeatherNext, Sentinel-2, SoilGrids, GBIF'),
+      pdfSafe(APP_BRAND.pdfFooterSources),
       margin,
       pageH - 6.5
     );
@@ -663,5 +664,5 @@ export function exportHydricAnalysisPdf(
 ): void {
   const doc = buildHydricPdfDocument(data, options);
   const dateTag = new Date().toISOString().slice(0, 10);
-  doc.save(`AQUA-PULSE_${slugifyFileName(data.location.name)}_${dateTag}.pdf`);
+  doc.save(buildPdfReportFilename(data.location.name, dateTag));
 }

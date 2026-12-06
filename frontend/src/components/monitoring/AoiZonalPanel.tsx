@@ -33,6 +33,10 @@ import {
   buildQuickSquareAoi,
   buildZonalStatsCsv,
 } from '../../utils/aoiGeometry';
+import {
+  buildAoiGeoJsonFilename,
+  buildAoiStatsCsvFilename,
+} from '../../config/brand';
 
 const QUICK_INDICES = ['NDWI', 'NDVI', 'NDMI', 'MNDWI', 'NBR', 'NDBI', 'NDCI', 'DPDD', 'NBLI'];
 
@@ -113,15 +117,21 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
     const handleExportGeoJson = () => {
       if (!activeAoi) return;
       const content = buildAoiGeoJsonExport(activeAoi, zonal);
-      const slug = activeAoi.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'aoi';
-      triggerDownload(content, `aqua-pulse-${slug}.geojson`, 'application/geo+json;charset=utf-8');
+      triggerDownload(
+        content,
+        buildAoiGeoJsonFilename(activeAoi.name),
+        'application/geo+json;charset=utf-8'
+      );
     };
 
     const handleExportCsv = () => {
       if (!activeAoi || !zonal) return;
       const content = buildZonalStatsCsv(activeAoi, zonal);
-      const slug = activeAoi.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'aoi';
-      triggerDownload(content, `aqua-pulse-stats-${slug}-${zonal.index}.csv`, 'text/csv;charset=utf-8');
+      triggerDownload(
+        content,
+        buildAoiStatsCsvFilename(activeAoi.name, zonal.index),
+        'text/csv;charset=utf-8'
+      );
     };
 
     return (

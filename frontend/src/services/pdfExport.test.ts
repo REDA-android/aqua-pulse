@@ -85,7 +85,7 @@ function makeSampleAnalysis(): AnalysisResponse {
       gee_editor_script: '',
     },
     gemma_advisor: {
-      engine: 'AQUA-PULSE Deterministic',
+      engine: 'TERRA-PULSE Deterministic',
       mode: 'deterministic_ready',
       brief: 'Prioriser un pilotage modéré de l’irrigation goutte-à-goutte.',
     },
@@ -106,6 +106,9 @@ test('buildHydricPdfDocument compiles analysis, active spectral index, and trend
   });
 
   const arrayBuf = doc.output('arraybuffer');
+  const rawPdf = Buffer.from(arrayBuf).toString('latin1');
   assert.ok(arrayBuf.byteLength > 2000, 'generated PDF should contain structured pages and charts');
   assert.ok(doc.getNumberOfPages() >= 1);
+  assert.ok(rawPdf.includes('TERRA-PULSE'), 'PDF should contain TERRA-PULSE header/footer branding');
+  assert.ok(!rawPdf.includes('AQUA-PULSE'), 'PDF should no longer contain AQUA-PULSE branding');
 });

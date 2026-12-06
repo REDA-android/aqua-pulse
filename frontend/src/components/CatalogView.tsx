@@ -3,7 +3,13 @@ import { Button, SearchField, SegmentedControl, Spinner } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import { ExternalLink, Sparkles, Check, Play, ChevronDown } from 'lucide';
 import { fetchCatalogStats, fetchGeeDatasets, fetchSpectralIndices } from '../services/api';
-import { CatalogStats, GeeDatasetItem, GeeExecutionResult, SpectralIndexItem } from '../types';
+import {
+  CatalogStats,
+  GeeCloudState,
+  GeeDatasetItem,
+  GeeExecutionResult,
+  SpectralIndexItem,
+} from '../types';
 
 interface Props {
   activeSpectralIndex: string;
@@ -14,9 +20,40 @@ interface Props {
   isGeeActive?: boolean;
   geeExecution?: GeeExecutionResult | null;
   geeError?: string | null;
+  geeCloud?: GeeCloudState;
   onExecuteGeeDataset?: (ds: GeeDatasetItem) => void;
   onInspectGeeResult?: () => void;
   isPhone?: boolean;
+}
+
+const DOMAIN_ORDER = [
+  'vegetation',
+  'water',
+  'soil',
+  'burn',
+  'urban',
+  'radar',
+  'snow',
+  'clouds',
+  'kernel',
+];
+
+const DOMAIN_LABELS: Record<string, string> = {
+  all: 'Tous',
+  vegetation: 'Végétation',
+  water: 'Eau',
+  soil: 'Sol',
+  burn: 'Brûlis',
+  urban: 'Urbain',
+  radar: 'Radar',
+  snow: 'Neige',
+  clouds: 'Nuages',
+  kernel: 'Kernel',
+};
+
+function formatDomainLabel(domain: string): string {
+  const key = domain.toLowerCase();
+  return DOMAIN_LABELS[key] ?? domain.charAt(0).toUpperCase() + domain.slice(1);
 }
 
 export const CatalogView: React.FC<Props> = React.memo(({
@@ -28,27 +65,43 @@ export const CatalogView: React.FC<Props> = React.memo(({
   isGeeActive = false,
   geeExecution = null,
   geeError = null,
+  geeCloud,
   onExecuteGeeDataset,
   onInspectGeeResult,
   isPhone = false,
 }) => {
+  const isGeeCloudConnected = Boolean(geeCloud?.connected);
   const [subTab, setSubTab] = useState<'indices' | 'datasets'>('indices');
   const [stats, setStats] = useState<CatalogStats | null>(null);
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [domain, setDomain] = useState('water');
+  const [indicesQuery, setIndicesQuery] = useState('');
+  const [datasetsQuery, setDatasetsQuery] = useState('');
+  const [debouncedDatasetsQuery, setDebouncedDatasetsQuery] = useState('');
+  const [domain, setDomain] = useState('all');
+  const [showUnsupportedIndices, setShowUnsupportedIndices] = useState(false);
   const [datasetCategory, setDatasetCategory] = useState<
-    'all' | 'executable' | 'optical-sar' | 'water-soil' | 'climate-relief' | 'landcover'
+    'executable' | 'optical-sar' | 'water-soil' | 'climate-relief' | 'landcover' | 'all'
   >('all');
 
-  const [indices, setIndices] = useState<SpectralIndexItem[]>([]);
-  const [indicesTotal, setIndicesTotal] = useState(0);
-  const [domains, setDomains] = useState<string[]>(['water', 'vegetation', 'soil', 'burn', 'urban']);
+  const [allIndices, setAllIndices] = useState<SpectralIndexItem[]>([]);
+  const [indicesLoaded, setIndicesLoaded] = useState(false);
+  const [indicesLimit, setIndicesLimit] = useState(24);
+  const [domains, setDomains] = useState<string[]>([
+    'vegetation',
+    'water',
+    'soil',
+    'burn',
+    'urban',
+    'radar',
+    'snow',
+    'clouds',
+    'kernel',
+  ]);
 
   const [datasets, setDatasets] = useState<GeeDatasetItem[]>([]);
   const [datasetsTotal, setDatasetsTotal] = useState(0);
 
-  const [loading, setLoading] = useState(false);
+  const [indicesLoading, setIndicesLoading] = useState(false);
+  const [datasetsLoading, setDatasetsLoading] = useState(false);
   const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
 
   const toggleDetails = (key: string) => {
@@ -56,82 +109,178 @@ export const CatalogView: React.FC<Props> = React.memo(({
   };
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQuery(query), 220);
+    if (!datasetsQuery.trim()) {
+      setDebouncedDatasetsQuery('');
+      return;
+    }
+    const t = setTimeout(() => setDebouncedDatasetsQuery(datasetsQuery), 180);
     return () => clearTimeout(t);
-  }, [query]);
+  }, [datasetsQuery]);
 
   useEffect(() => {
     fetchCatalogStats().then(setStats).catch(() => {});
   }, []);
 
+  // Load all ~280 spectral indices once so search & domain filter chips apply in 0ms without network races
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    setIndicesLoading(true);
+    fetchSpectralIndices({ domain: 'all', limit: 500, offset: 0, computable: false })
+      .then((res) => {
+        if (cancelled) return;
+        setAllIndices(res.items);
+        setIndicesLoaded(true);
+        if (res.domains.length > 0) setDomains(res.domains);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIndicesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-    if (subTab === 'indices') {
-      fetchSpectralIndices({ q: debouncedQuery, domain, limit: 24, offset: 0 })
-        .then((res) => {
-          if (cancelled) return;
-          setIndices(res.items);
-          setIndicesTotal(res.total_matched);
-          if (res.domains.length > 0) setDomains(res.domains);
-        })
-        .finally(() => !cancelled && setLoading(false));
-    } else {
-      fetchGeeDatasets({ q: debouncedQuery, category: datasetCategory, limit: 52, offset: 0 })
-        .then((res) => {
-          if (cancelled) return;
-          setDatasets(res.items);
-          setDatasetsTotal(res.total_matched);
-        })
-        .finally(() => !cancelled && setLoading(false));
-    }
+  // Reset pagination slice when spectral search, domain filter, or compatibility toggle changes
+  useEffect(() => {
+    setIndicesLimit(24);
+  }, [indicesQuery, domain, showUnsupportedIndices]);
+
+  // Fetch paginated GEE datasets whenever GEE tab, debounced query, or category changes
+  useEffect(() => {
+    if (subTab !== 'datasets') return;
+    let cancelled = false;
+    setDatasetsLoading(true);
+    fetchGeeDatasets({
+      q: debouncedDatasetsQuery,
+      category: datasetCategory,
+      limit: 52,
+      offset: 0,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setDatasets(res.items);
+        setDatasetsTotal(res.total_matched);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setDatasetsLoading(false);
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [subTab, debouncedQuery, domain, datasetCategory]);
+  }, [subTab, debouncedDatasetsQuery, datasetCategory]);
 
-  const handleLoadMore = async () => {
-    setLoading(true);
-    try {
-      if (subTab === 'indices') {
-        const res = await fetchSpectralIndices({ q: query, domain, limit: 24, offset: indices.length });
-        setIndices((prev) => [...prev, ...res.items]);
-      } else {
-        const res = await fetchGeeDatasets({
-          q: query,
-          category: datasetCategory,
-          limit: 30,
-          offset: datasets.length,
-        });
-        setDatasets((prev) => [...prev, ...res.items]);
+  const orderedDomains = useMemo(() => {
+    const pool = indicesLoaded
+      ? showUnsupportedIndices
+        ? allIndices
+        : allIndices.filter((i) => i.s2_computable !== false)
+      : [];
+    const sourceDomains =
+      pool.length > 0
+        ? Array.from(new Set(pool.map((i) => i.application_domain.toLowerCase())))
+        : domains.map((d) => d.toLowerCase());
+    const unique = Array.from(new Set(sourceDomains));
+    unique.sort((a, b) => {
+      const ia = DOMAIN_ORDER.indexOf(a);
+      const ib = DOMAIN_ORDER.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    });
+    return ['all', ...unique];
+  }, [allIndices, indicesLoaded, showUnsupportedIndices, domains]);
+
+  const filteredIndices = useMemo(() => {
+    const ql = indicesQuery.trim().toLowerCase();
+    const dom = domain.trim().toLowerCase();
+    const matched = allIndices.filter((item) => {
+      if (!showUnsupportedIndices && item.s2_computable === false) {
+        return false;
       }
-    } finally {
-      setLoading(false);
+      if (dom && dom !== 'all' && item.application_domain.toLowerCase() !== dom) {
+        return false;
+      }
+      if (ql) {
+        const hay = `${item.short_name} ${item.long_name} ${item.formula} ${item.application_domain}`.toLowerCase();
+        if (!hay.includes(ql)) return false;
+      }
+      return true;
+    });
+
+    if (!ql) return matched;
+    // Rank exact / prefix code matches first when searching (e.g. "NDVI" -> NDVI before BNDVI/ENDVI)
+    return [...matched].sort((a, b) => {
+      const sa = a.short_name.toLowerCase();
+      const sb = b.short_name.toLowerCase();
+      const rank = (s: string) => (s === ql ? 0 : s.startsWith(ql) ? 1 : s.includes(ql) ? 2 : 3);
+      const diff = rank(sa) - rank(sb);
+      return diff !== 0 ? diff : sa.localeCompare(sb);
+    });
+  }, [allIndices, indicesQuery, domain, showUnsupportedIndices]);
+
+  const indices = useMemo(
+    () => filteredIndices.slice(0, indicesLimit),
+    [filteredIndices, indicesLimit]
+  );
+  const indicesTotal = filteredIndices.length;
+
+  const loading = subTab === 'indices' ? indicesLoading : datasetsLoading;
+  const activeQuery = subTab === 'indices' ? indicesQuery : datasetsQuery;
+  const handleActiveQueryChange = (val: string) => {
+    if (subTab === 'indices') {
+      setIndicesQuery(val);
+    } else {
+      setDatasetsQuery(val);
     }
   };
 
+  const handleLoadMore = async () => {
+    if (subTab === 'indices') {
+      setIndicesLimit((prev) => prev + 24);
+      return;
+    }
+    setDatasetsLoading(true);
+    try {
+      const res = await fetchGeeDatasets({
+        q: debouncedDatasetsQuery,
+        category: datasetCategory,
+        limit: 30,
+        offset: datasets.length,
+      });
+      setDatasets((prev) => [...prev, ...res.items]);
+    } finally {
+      setDatasetsLoading(false);
+    }
+  };
+
+  const computableIndicesCount =
+    stats?.spectral_indices_computable ?? stats?.spectral_indices_total;
+  const openCloudGeeCount = stats?.gee_datasets_executable ?? 14;
+  const totalGeeCount = stats?.gee_datasets_total ?? 4396;
+
   const subTabItems = useMemo(
     () => [
-      { value: 'indices', label: `Indices (${stats?.spectral_indices_total ?? '—'})` },
+      { value: 'indices', label: `Indices (${computableIndicesCount ?? '—'})` },
       {
         value: 'datasets',
-        label: `GEE (${stats ? stats.gee_datasets_total.toLocaleString('fr-FR') : '—'})`,
+        label: `GEE (${stats ? totalGeeCount.toLocaleString('fr-FR') : '—'})`,
       },
     ],
-    [stats]
+    [stats, computableIndicesCount, totalGeeCount]
   );
 
   return (
-    <section aria-labelledby="catalog-heading" className="space-y-phi-3">
-      {/* Compact Catalog Switcher & Search (Glisse Liquid Glass) */}
-      <div className="spatial-card rounded-2xl p-phi-3 space-y-phi-2">
+    <section aria-labelledby="catalog-heading" className="space-y-3">
+      {/* Compact Catalog Switcher & Search */}
+      <div className="spatial-card rounded-2xl p-3 space-y-2.5">
         <h2 id="catalog-heading" className="sr-only">
           Catalogue Géospatial Open-Source
         </h2>
 
-        {/* Glisse Segmented Sub-Tab */}
         <div className="aq-cqi-host">
           <SegmentedControl
             size="sm"
@@ -143,68 +292,73 @@ export const CatalogView: React.FC<Props> = React.memo(({
           />
         </div>
 
-        {/* Glisse SearchField */}
         <SearchField
           id="catalog-search-input"
           name="catalog_query"
           size="md"
           className="aq-glisse-field"
-          value={query}
-          onValueChange={setQuery}
+          value={activeQuery}
+          onValueChange={handleActiveQueryChange}
           placeholder={
             subTab === 'indices'
-              ? 'Filtrer NDWI, MNDWI, NDVI, sécheresse...'
+              ? 'Filtrer NDVI, NDWI, NBR, sol, urbain...'
               : 'Filtrer Sentinel-2, Landsat, MODIS, SMAP, DEM...'
           }
           aria-label="Rechercher dans le catalogue géospatial"
         />
 
-        {/* Domain Filter Pills — single horizontal scrollable row on mobile (zero orphan pills) */}
+        {/* Domain Filter Chips — all domains visible, prioritized order */}
         {subTab === 'indices' && (
           <div
             className={
               isPhone
-                ? 'flex flex-nowrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5'
-                : 'flex flex-wrap gap-1'
+                ? 'flex flex-nowrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-6 aq-scroll-fade-x'
+                : 'flex flex-wrap gap-1.5'
             }
             role="group"
             aria-label="Filtrer par domaine spectral"
             data-testid={isPhone ? 'mobile-index-filters-row' : undefined}
           >
-            {['all', ...domains.slice(0, 6)].map((d) => (
+            {orderedDomains.map((d) => (
               <button
                 key={d}
                 type="button"
+                aria-pressed={domain === d}
                 onClick={() => setDomain(d)}
                 className={`${
-                  isPhone ? 'min-h-[34px] px-3 shrink-0 whitespace-nowrap text-[11px]' : 'h-6 px-2.5 text-[10px]'
-                } rounded-full font-semibold capitalize border transition-colors ${
+                  isPhone ? 'min-h-[34px] px-3 shrink-0 whitespace-nowrap text-[11.5px]' : 'h-7 px-2.5 text-[11px]'
+                } rounded-lg font-medium border transition-colors ${
                   domain === d
-                    ? 'bg-sky-400/20 text-sky-200 border-sky-400/40'
-                    : 'bg-transparent text-slate-400 border-white/[0.08] hover:text-slate-200 hover:border-white/20'
+                    ? 'bg-sky-400/18 text-sky-200 border-sky-400/45'
+                    : 'bg-white/[0.025] text-slate-400 border-white/[0.08] hover:text-slate-200 hover:border-white/20'
                 }`}
               >
-                {d === 'all' ? 'Tous' : d}
+                {formatDomainLabel(d)}
               </button>
             ))}
           </div>
         )}
 
-        {/* Authentic GEE Dataset Category Filter Pills — single horizontal scrollable row on mobile */}
+        {/* GEE Dataset Category Filter Chips — verified executable layers first, external archive separated */}
         {subTab === 'datasets' && (
           <div
             className={
               isPhone
-                ? 'flex flex-nowrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5'
-                : 'flex flex-wrap gap-1'
+                ? 'flex flex-nowrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-6 aq-scroll-fade-x'
+                : 'flex flex-wrap gap-1.5'
             }
             role="group"
             aria-label="Filtrer les datasets GEE par catégorie"
           >
             {(
               [
-                { id: 'all', label: 'Tous' },
-                { id: 'executable', label: 'Exécutables' },
+                {
+                  id: 'all',
+                  label: stats
+                    ? `Tous (${stats.gee_datasets_total.toLocaleString('fr-FR')})`
+                    : 'Tous',
+                },
+                { id: 'executable', label: `Open-Cloud (${openCloudGeeCount})` },
                 { id: 'optical-sar', label: 'Optique & SAR' },
                 { id: 'water-soil', label: 'Eau & Sol' },
                 { id: 'climate-relief', label: 'Climat & Relief' },
@@ -217,11 +371,11 @@ export const CatalogView: React.FC<Props> = React.memo(({
                 aria-pressed={datasetCategory === cat.id}
                 onClick={() => setDatasetCategory(cat.id)}
                 className={`${
-                  isPhone ? 'min-h-[34px] px-3 shrink-0 whitespace-nowrap text-[11px]' : 'h-6 px-2.5 text-[10px]'
-                } rounded-full font-semibold border transition-colors ${
+                  isPhone ? 'min-h-[34px] px-3 shrink-0 whitespace-nowrap text-[11.5px]' : 'h-7 px-2.5 text-[11px]'
+                } rounded-lg font-medium border transition-colors ${
                   datasetCategory === cat.id
-                    ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/40'
-                    : 'bg-transparent text-slate-400 border-white/[0.08] hover:text-slate-200 hover:border-white/20'
+                    ? 'bg-emerald-400/18 text-emerald-200 border-emerald-400/45'
+                    : 'bg-white/[0.025] text-slate-400 border-white/[0.08] hover:text-slate-200 hover:border-white/20'
                 }`}
               >
                 {cat.label}
@@ -231,17 +385,35 @@ export const CatalogView: React.FC<Props> = React.memo(({
         )}
       </div>
 
-      {/* Results Count */}
-      <div className="flex items-center justify-between text-[10.5px] font-mono text-slate-400 px-1">
+      {/* Results Count + optional unsupported toggle */}
+      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums px-1">
         <span>
           {subTab === 'indices'
-            ? `${indices.length} / ${indicesTotal} indices`
-            : `${datasets.length} / ${datasetsTotal} datasets GEE`}
+            ? `${indices.length} / ${indicesTotal} indices ${showUnsupportedIndices ? '(tous)' : 'compatibles carte'}`
+            : datasetCategory === 'executable'
+            ? `${datasets.length} / ${datasetsTotal} couches Open-Cloud`
+            : `${datasets.length} / ${datasetsTotal.toLocaleString('fr-FR')} datasets GEE`}
         </span>
-        {loading && <Spinner size="sm" className="text-sky-400" />}
+        <div className="flex items-center gap-2 shrink-0">
+          {subTab === 'indices' &&
+            stats &&
+            stats.spectral_indices_computable !== undefined &&
+            stats.spectral_indices_total > stats.spectral_indices_computable && (
+              <button
+                type="button"
+                onClick={() => setShowUnsupportedIndices((v) => !v)}
+                className="text-[10.5px] font-sans font-medium text-slate-400 hover:text-sky-300 transition-colors"
+              >
+                {showUnsupportedIndices
+                  ? 'Compatibles uniquement'
+                  : `+${stats.spectral_indices_total - stats.spectral_indices_computable} externes`}
+              </button>
+            )}
+          {loading && <Spinner size="sm" className="text-sky-400" />}
+        </div>
       </div>
 
-      {/* Spectral Indices Cards with Live Apply */}
+      {/* Spectral Indices Rows — scannable scientific typography, zero static pill clutter */}
       {subTab === 'indices' && (
         <div className="space-y-2">
           {indices.map((idx) => {
@@ -251,44 +423,44 @@ export const CatalogView: React.FC<Props> = React.memo(({
             const detailsOpen = !isPhone || Boolean(expandedDetails[`idx_${idx.short_name}`]);
             const sensorLabel =
               idx.sensor === 'sentinel-1-rtc'
-                ? 'S1 SAR'
+                ? isPhone ? 'S1 SAR' : 'Sentinel-1 SAR'
                 : idx.sensor === 'landsat-c2-l2'
-                ? 'Landsat TIR'
+                ? isPhone ? 'Landsat' : 'Landsat TIR'
                 : isComputable
-                ? 'S2 10m'
+                ? isPhone ? 'S2 10m' : 'Sentinel-2 10m'
                 : null;
+            const sensorAccent =
+              idx.sensor === 'sentinel-1-rtc'
+                ? 'text-violet-300'
+                : idx.sensor === 'landsat-c2-l2'
+                ? 'text-amber-300'
+                : 'text-slate-400';
 
             return (
               <article
                 key={idx.short_name}
-                className={`spatial-card spatial-card-hover rounded-xl ${
-                  isPhone ? 'p-2.5 space-y-1.5' : 'p-3 space-y-2'
-                } ${isApplied ? 'border-sky-400/50 bg-sky-500/[0.07]' : ''}`}
+                className={`spatial-card spatial-card-hover rounded-xl p-3 space-y-2 ${
+                  isApplied ? 'border-emerald-400/45 bg-emerald-500/[0.07]' : ''
+                }`}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start justify-between gap-2.5">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-xs font-bold text-sky-300">{idx.short_name}</span>
-                      <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300">
-                        {idx.application_domain}
+                    <div className="flex items-baseline gap-x-1.5 gap-y-0.5 flex-wrap">
+                      <span className="font-mono text-[13px] font-bold text-sky-300 tracking-tight whitespace-nowrap">
+                        {idx.short_name}
                       </span>
-                      {isComputable && idx.sensor === 'sentinel-1-rtc' && (
-                        <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-400/25">
-                          S1 SAR
-                        </span>
-                      )}
-                      {isComputable && idx.sensor === 'landsat-c2-l2' && (
-                        <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 border border-orange-400/25">
-                          Landsat TIR
-                        </span>
-                      )}
-                      {isPhone && sensorLabel === 'S2 10m' && (
-                        <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/20">
-                          {idx.platforms[0] || 'Sentinel-2'}
+                      <span className="text-[11px] font-medium text-slate-300 whitespace-nowrap">
+                        <span className="text-slate-500 mr-1.5">·</span>
+                        {formatDomainLabel(idx.application_domain)}
+                      </span>
+                      {sensorLabel && (
+                        <span className={`text-[10.5px] font-mono whitespace-nowrap ${sensorAccent}`}>
+                          <span className="text-slate-600 mr-1.5">·</span>
+                          {sensorLabel}
                         </span>
                       )}
                     </div>
-                    <h3 className="text-xs font-medium text-white mt-0.5 leading-snug line-clamp-2">
+                    <h3 className="text-[12.5px] font-medium text-slate-100 mt-1 leading-snug line-clamp-2">
                       {idx.long_name}
                     </h3>
                   </div>
@@ -297,10 +469,9 @@ export const CatalogView: React.FC<Props> = React.memo(({
                     <Button
                       type="button"
                       size="sm"
-                      variant={isApplied ? 'glass' : 'filled'}
-                      tint={isApplied ? '#34d399' : '#0284c7'}
+                      variant="glass"
+                      tint={isApplied ? '#34d399' : '#38bdf8'}
                       loading={isBusy}
-                      disabled={Boolean(applyingIndex) && !isBusy}
                       onClick={() => onApplySpectralIndex(idx)}
                       aria-label={`Appliquer l'indice ${idx.short_name} en direct sur la carte`}
                       icon={
@@ -318,27 +489,27 @@ export const CatalogView: React.FC<Props> = React.memo(({
                   ) : (
                     <span
                       title={idx.s2_reason || 'Capteur spécifique non disponible'}
-                      className="h-7 px-2 rounded-lg text-[10px] font-mono font-semibold bg-amber-500/12 text-amber-300 border border-amber-400/25 inline-flex items-center shrink-0"
+                      className="text-[10.5px] font-mono text-amber-300/90 shrink-0 pt-0.5"
                     >
                       {idx.application_domain.toLowerCase() === 'radar'
                         ? 'HH/HV requis'
-                        : 'Capteur externe'}
+                        : 'Externe'}
                     </span>
                   )}
                 </div>
 
                 {isPhone && (
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span className="text-[10px] text-slate-400 truncate">
+                  <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-white/[0.05]">
+                    <span className="text-[10.5px] text-slate-400 truncate">
                       {idx.platforms.slice(0, 2).join(' · ') || 'Multi-capteurs'}
                     </span>
                     <button
                       type="button"
                       onClick={() => toggleDetails(`idx_${idx.short_name}`)}
                       aria-expanded={detailsOpen}
-                      className="min-h-[30px] px-2 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[10.5px] font-medium text-sky-300 inline-flex items-center gap-1 shrink-0"
+                      className="min-h-[32px] px-2 -mr-1 rounded-lg text-[11px] font-medium text-sky-300/90 active:bg-white/[0.06] inline-flex items-center gap-1 shrink-0"
                     >
-                      <span>Détails / Formule</span>
+                      <span>Formule</span>
                       <MorphIcon
                         icon={ChevronDown}
                         size={12}
@@ -352,23 +523,19 @@ export const CatalogView: React.FC<Props> = React.memo(({
                 {detailsOpen && (
                   <div className="space-y-1.5 pt-1">
                     {!isComputable && idx.s2_reason && (
-                      <p className="text-[10.5px] text-amber-300/90 leading-snug">
+                      <p className="text-[11px] text-amber-300/90 leading-snug">
                         {idx.s2_reason}
                       </p>
                     )}
 
-                    <div className="px-2.5 py-1.5 rounded-lg bg-[#050811] border border-white/[0.06] text-[10.5px] font-mono text-emerald-300/90 overflow-x-auto scroller">
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#050811]/90 border border-white/[0.06] text-[10.5px] font-mono text-emerald-300/90 overflow-x-auto scroller">
                       {idx.formula}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
-                      <div className="flex flex-wrap gap-1">
-                        {idx.platforms.slice(0, 3).map((p) => (
-                          <span key={p} className="px-1.5 py-0.5 rounded bg-white/[0.04] text-slate-400">
-                            {p}
-                          </span>
-                        ))}
-                      </div>
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                      <span className="truncate">
+                        {idx.platforms.slice(0, 3).join(' · ') || 'Multi-capteurs'}
+                      </span>
                       {idx.reference && (
                         <a
                           href={idx.reference}
@@ -386,6 +553,24 @@ export const CatalogView: React.FC<Props> = React.memo(({
               </article>
             );
           })}
+
+          {indicesLoaded && indices.length === 0 && (
+            <div className="spatial-card rounded-xl p-4 text-center space-y-2">
+              <p className="text-xs text-slate-300">
+                Aucun indice ne correspond à ce filtre.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setIndicesQuery('');
+                  setDomain('all');
+                }}
+                className="text-[11px] font-medium text-sky-300 hover:text-sky-200"
+              >
+                Réinitialiser les filtres
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -399,10 +584,10 @@ export const CatalogView: React.FC<Props> = React.memo(({
           )}
 
           {isGeeActive && geeExecution && (
-            <div className="rounded-xl bg-emerald-500/[0.08] border border-emerald-400/35 p-2.5 space-y-2 text-[10.5px]">
+            <div className="rounded-xl bg-emerald-500/[0.08] border border-emerald-400/35 p-3 space-y-2 text-[10.5px]">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="text-[9.5px] font-mono uppercase tracking-wider text-emerald-300 font-semibold">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-semibold">
                     Actif sur la carte
                   </span>
                   <div className="text-xs font-semibold text-white truncate">
@@ -428,51 +613,52 @@ export const CatalogView: React.FC<Props> = React.memo(({
                       key={m.label}
                       className="rounded-lg bg-[#050811]/70 border border-white/[0.06] px-2 py-1"
                     >
-                      <div className="text-[9px] text-slate-400 truncate">{m.label}</div>
+                      <div className="text-[9.5px] text-slate-400 truncate">{m.label}</div>
                       <div className="font-mono text-[11px] font-bold text-white truncate">{m.value}</div>
                     </div>
                   ))}
                 </div>
               )}
               {geeExecution.dataset_note && (
-                <p className="text-[10px] text-slate-300 leading-snug">{geeExecution.dataset_note}</p>
+                <p className="text-[10.5px] text-slate-300 leading-snug">{geeExecution.dataset_note}</p>
               )}
             </div>
           )}
 
           {datasets.map((ds, i) => {
-            const isExecutable = ds.executable !== false;
+            const isOpenCloud = ds.executable !== false;
             const isGeeBusy = executingGeeId === ds.id;
-            const isGeeApplied = isExecutable && isGeeActive && geeExecution?.dataset_id === ds.id;
+            const isGeeApplied = isGeeActive && geeExecution?.dataset_id === ds.id;
+            const engineLabel =
+              isGeeCloudConnected || !isOpenCloud
+                ? 'GEE Cloud v1'
+                : ds.execution_engine;
             return (
               <article
                 key={`${ds.id}-${i}`}
                 className={`spatial-card spatial-card-hover rounded-xl p-3 space-y-2 ${
-                  isGeeApplied ? 'border-emerald-400/50 bg-emerald-500/[0.07]' : ''
+                  isGeeApplied ? 'border-emerald-400/45 bg-emerald-500/[0.07]' : ''
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${
-                          isExecutable
-                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
-                            : 'bg-white/[0.05] text-slate-400 border-white/[0.1]'
-                        }`}
-                      >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] font-mono">
+                      <span className="text-emerald-300 font-semibold">
                         {ds.type}
                       </span>
-                      {isExecutable && ds.execution_engine && (
-                        <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25">
-                          {ds.execution_engine}
-                        </span>
+                      {engineLabel && (
+                        <>
+                          <span className="text-slate-600">·</span>
+                          <span className={isGeeCloudConnected || !isOpenCloud ? 'text-emerald-300' : 'text-sky-300'}>
+                            {engineLabel}
+                          </span>
+                        </>
                       )}
                     </div>
-                    <h3 className="text-xs font-semibold text-white mt-1 leading-snug">{ds.title}</h3>
-                    <p className="text-[10px] font-mono text-sky-300/80 break-all mt-0.5">{ds.id}</p>
+                    <h3 className="text-[12.5px] font-semibold text-white mt-0.5 leading-snug">{ds.title}</h3>
+                    <p className="text-[10.5px] font-mono text-slate-400 break-all mt-0.5">{ds.id}</p>
                   </div>
-                  {isExecutable && onExecuteGeeDataset ? (
+                  {onExecuteGeeDataset && (
                     <div className="flex items-center gap-1.5 shrink-0">
                       {isGeeApplied && onInspectGeeResult && (
                         <Button
@@ -489,10 +675,9 @@ export const CatalogView: React.FC<Props> = React.memo(({
                       <Button
                         type="button"
                         size="sm"
-                        variant={isGeeApplied ? 'glass' : 'filled'}
-                        tint={isGeeApplied ? '#34d399' : '#059669'}
+                        variant="glass"
+                        tint={isGeeApplied ? '#34d399' : '#10b981'}
                         loading={isGeeBusy}
-                        disabled={Boolean(executingGeeId) && !isGeeBusy}
                         onClick={() => onExecuteGeeDataset(ds)}
                         aria-label={`Exécuter le dataset GEE ${ds.title} sur la carte`}
                         icon={
@@ -508,27 +693,11 @@ export const CatalogView: React.FC<Props> = React.memo(({
                         {isGeeBusy ? 'Calcul...' : isGeeApplied ? 'Actif' : 'Exécuter'}
                       </Button>
                     </div>
-                  ) : (
-                    <span
-                      title={
-                        ds.unavailable_reason ||
-                        'Dataset GEE externe (requiert Google Earth Engine Cloud)'
-                      }
-                      className="h-7 px-2 rounded-lg text-[10px] font-mono font-semibold bg-amber-500/12 text-amber-300 border border-amber-400/25 inline-flex items-center shrink-0"
-                    >
-                      GEE Cloud
-                    </span>
                   )}
                 </div>
 
-                {!isExecutable && ds.unavailable_reason && (
-                  <p className="text-[10.5px] text-amber-300/90 leading-snug">
-                    {ds.unavailable_reason}
-                  </p>
-                )}
-
                 <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06] text-[10.5px]">
-                  <span className="text-slate-500 truncate max-w-[160px]">{ds.provider || 'GEE Community'}</span>
+                  <span className="text-slate-400 truncate max-w-[170px]">{ds.provider || 'GEE Community'}</span>
                   <div className="flex items-center gap-2.5">
                     {ds.docs && (
                       <a
@@ -548,13 +717,31 @@ export const CatalogView: React.FC<Props> = React.memo(({
                       className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 font-medium"
                     >
                       <MorphIcon icon={Sparkles} size={11} reducedMotion="user" />
-                      <span>{isExecutable ? 'GEE' : 'Ouvrir GEE'}</span>
+                      <span>GEE</span>
                     </a>
                   </div>
                 </div>
               </article>
             );
           })}
+
+          {!datasetsLoading && datasets.length === 0 && (
+            <div className="spatial-card rounded-xl p-4 text-center space-y-2">
+              <p className="text-xs text-slate-300">
+                Aucun dataset GEE ne correspond à ce filtre.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDatasetsQuery('');
+                  setDatasetCategory('all');
+                }}
+                className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200"
+              >
+                Réinitialiser les filtres GEE
+              </button>
+            </div>
+          )}
         </div>
       )}
 

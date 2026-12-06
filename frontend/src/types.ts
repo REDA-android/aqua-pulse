@@ -307,8 +307,10 @@ export interface GeeDatasetItem {
 
 export interface CatalogStats {
   spectral_indices_total: number;
+  spectral_indices_computable?: number;
   water_indices_total: number;
   gee_datasets_total: number;
+  gee_datasets_executable?: number;
 }
 
 export type AssistantMode = 'standard' | 'fast' | 'search' | 'maps';
@@ -346,12 +348,44 @@ export interface SavedAnalysisDoc {
 }
 
 export type StudioTab = 'telemetry' | 'satellite' | 'monitoring' | 'catalog' | 'lab' | 'assistant';
-export type BasemapId = 'sentinel2' | 'esri' | 'dark' | 'osm' | 'google';
+export type BasemapId = 'apple4k' | 'sentinel2' | 'esri' | 'dark' | 'osm' | 'google';
 export type MapOverlayMode = 'spectral' | 'soil_heatmap' | 'gee' | 'smap' | 'ndvi' | 'lst' | 'none';
+
+export interface AppleMapsTokenResponse {
+  active: boolean;
+  satelliteUrl: string | null;
+  hybridUrl: string | null;
+  fetchedAt?: string;
+}
 export type SoilMoistureParam = 'GWETTOP' | 'GWETROOT';
+
+export interface GeeCloudStatusResponse {
+  serverConfigured: boolean;
+  mode: 'service_account' | 'none';
+  defaultProjectId: string | null;
+}
+
+export interface GeeCloudVerifyResponse {
+  ok: boolean;
+  mode: 'service_account' | 'oauth';
+  projectId: string;
+  latencyMs: number;
+}
+
+export interface GeeCloudState {
+  connected: boolean;
+  mode: 'service_account' | 'oauth' | 'open_cloud';
+  projectId: string;
+  verifying: boolean;
+  error: string | null;
+  email?: string | null;
+  latencyMs?: number | null;
+}
 
 export interface GeeExecutionResult {
   ok: boolean;
+  engine_mode?: 'gee_cloud' | 'open_cloud_fallback';
+  project_id?: string | null;
   layer_name: string;
   dataset_id: string;
   sensor?: SpectralSensor;
@@ -379,6 +413,8 @@ export interface GeeExecutionResult {
   cloud_cover_pct: number | null;
   metrics: Array<{ label: string; value: string }>;
   logs: string[];
+  console_outputs?: string[];
+  layers?: Array<{ name: string; tile_url: string; shown: boolean; opacity: number }>;
   source: string;
 }
 

@@ -104,7 +104,7 @@ export function sanitizeChatHistory(raw: unknown, maxTurns = 16): ChatHistoryTur
 
 export function buildSystemInstruction(ctx?: AssistantLocationContext, concise = false): string {
   const lines = [
-    "Tu es AQUA-PULSE Copilot, un expert en hydrologie spatiale, sciences de la Terre (SVT, pédologie, géologie, biodiversité) et télédétection satellitaire (ESA Copernicus Sentinel-1/2, Microsoft Planetary Computer, NASA POWER/SMAP, Open-Meteo, SoilGrids ISRIC, USGS, GBIF, Google Earth Engine).",
+    "Tu es TERRA-PULSE Copilot, un expert en observation spatiale de la Terre, sciences de la Terre (SVT, pédologie, géologie, végétation, biodiversité, hydrologie) et télédétection satellitaire (ESA Copernicus Sentinel-1/2, Microsoft Planetary Computer, NASA POWER/SMAP, Open-Meteo, SoilGrids ISRIC, USGS, GBIF, Google Earth Engine).",
     concise
       ? 'Réponds en français de manière directe, concise et actionnable (120 à 220 mots maximum).'
       : 'Réponds en français de manière claire, structurée, précise et actionnable (environ 180 à 320 mots maximum).',

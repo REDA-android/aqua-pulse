@@ -20,6 +20,7 @@ import {
   WatchedZoneDoc,
 } from '../types';
 import { buildAoiPolygonFromRing, buildRectangleAoi } from '../utils/aoiGeometry';
+import { fetchAppleMapsToken } from '../services/api';
 const GoogleMapsLayer = React.lazy(() =>
   import('./GoogleMapsLayer').then((m) => ({ default: m.GoogleMapsLayer }))
 );
@@ -45,6 +46,11 @@ import {
 } from '../utils/soilHeatmap';
 
 export const BASEMAPS: Record<BasemapId, { label: string; url: string; attribution: string }> = {
+  apple4k: {
+    label: 'Apple 4K',
+    url: '',
+    attribution: '© Apple Maps · Satellite 4K Ultra HD',
+  },
   sentinel2: {
     label: 'Sentinel-2',
     url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg',
@@ -688,8 +694,15 @@ export const MapCanvas: React.FC<Props> = React.memo(({
   const lastAppliedSeqRef = useRef<number>(0);
   const lastZoomTileKeyRef = useRef<string>('');
 
+  const [appleToken, setAppleToken] = useState<{
+    satelliteUrl: string | null;
+    hybridUrl: string | null;
+  }>({ satelliteUrl: null, hybridUrl: null });
+
   const mapRef = useRef<L.Map | null>(null);
   const baseLayerRef = useRef<L.TileLayer | null>(null);
+  const baseHybridLayerRef = useRef<L.TileLayer | null>(null);
+  const appleActiveOnLayerRef = useRef<boolean>(false);
   const overlayWorldLayerRef = useRef<L.TileLayer | null>(null);
   const overlayBaseLayerRef = useRef<L.TileLayer | null>(null);
   const overlayMosaicLayerRef = useRef<L.TileLayer | null>(null);
@@ -791,7 +804,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       center: [31, -6],
       zoom: 5,
       minZoom: 2,
-      maxZoom: 18,
+      maxZoom: 22,
       zoomSnap: 1,
       zoomDelta: 1,
       wheelPxPerZoomLevel: 100,
@@ -912,10 +925,130 @@ export const MapCanvas: React.FC<Props> = React.memo(({
     }
   }, [applySplitClip]);
 
+  // Fetch & auto-refresh Apple Maps 4K signed CDN tile URLs every 9 minutes
+  useEffect(() => {
+    let cancelled = false;
+    const syncToken = async (forceRefresh: boolean) => {
+      const data = await fetchAppleMapsToken(forceRefresh);
+      if (cancelled || !data.active || !data.satelliteUrl) return;
+      setAppleToken((prev) => {
+        if (prev.satelliteUrl === data.satelliteUrl && prev.hybridUrl === data.hybridUrl) {
+          return prev;
+        }
+        return { satelliteUrl: data.satelliteUrl, hybridUrl: data.hybridUrl };
+      });
+    };
+    void syncToken(false);
+    const intervalId = window.setInterval(() => {
+      void syncToken(true);
+    }, 540_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
   // Switch Basemap (Leaflet layers only)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || basemap === 'google') return;
+
+    const clearHybrid = () => {
+      if (baseHybridLayerRef.current) {
+        baseHybridLayerRef.current.remove();
+        baseHybridLayerRef.current = null;
+      }
+    };
+
+    if (basemap === 'apple4k') {
+      const cfg = BASEMAPS.apple4k;
+      if (appleToken.satelliteUrl) {
+        // If Apple 4K layer is already mounted, update signed URLs in place without flicker
+        if (appleActiveOnLayerRef.current && baseLayerRef.current) {
+          baseLayerRef.current.setUrl(appleToken.satelliteUrl);
+          if (appleToken.hybridUrl) {
+            if (baseHybridLayerRef.current) {
+              baseHybridLayerRef.current.setUrl(appleToken.hybridUrl);
+            } else {
+              baseHybridLayerRef.current = L.tileLayer(appleToken.hybridUrl, {
+                attribution: '',
+                tileSize: 512,
+                zoomOffset: -1,
+                minZoom: 2,
+                maxNativeZoom: 19,
+                maxZoom: 22,
+                crossOrigin: true,
+                zIndex: 2,
+                updateWhenIdle: true,
+                updateWhenZooming: false,
+                keepBuffer: 1,
+              }).addTo(map);
+            }
+          }
+          return;
+        }
+
+        if (baseLayerRef.current) baseLayerRef.current.remove();
+        clearHybrid();
+
+        baseLayerRef.current = L.tileLayer(appleToken.satelliteUrl, {
+          attribution: cfg.attribution,
+          tileSize: 512,
+          zoomOffset: -1,
+          minZoom: 2,
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          crossOrigin: true,
+          className: 'aq-apple-4k-tiles',
+          zIndex: 1,
+          updateWhenIdle: true,
+          updateWhenZooming: false,
+          keepBuffer: 1,
+        }).addTo(map);
+        baseLayerRef.current.bringToBack();
+        appleActiveOnLayerRef.current = true;
+
+        if (appleToken.hybridUrl) {
+          baseHybridLayerRef.current = L.tileLayer(appleToken.hybridUrl, {
+            attribution: '',
+            tileSize: 512,
+            zoomOffset: -1,
+            minZoom: 2,
+            maxNativeZoom: 19,
+            maxZoom: 22,
+            crossOrigin: true,
+            zIndex: 2,
+            updateWhenIdle: true,
+            updateWhenZooming: false,
+            keepBuffer: 1,
+          }).addTo(map);
+        }
+      } else {
+        // Zero-flicker fallback while Apple 4K token resolves on initial load
+        appleActiveOnLayerRef.current = false;
+        clearHybrid();
+        if (!baseLayerRef.current) {
+          baseLayerRef.current = L.tileLayer(BASEMAPS.esri.url, {
+            attribution: BASEMAPS.esri.attribution,
+            maxZoom: 18,
+            maxNativeZoom: 18,
+            detectRetina: false,
+            updateWhenIdle: true,
+            updateWhenZooming: false,
+            updateInterval: 250,
+            keepBuffer: 0,
+          }).addTo(map);
+          baseLayerRef.current.bringToBack();
+        }
+      }
+      const timer = window.setTimeout(safeInvalidateSize, 60);
+      return () => {
+        window.clearTimeout(timer);
+      };
+    }
+
+    appleActiveOnLayerRef.current = false;
+    clearHybrid();
     if (baseLayerRef.current) baseLayerRef.current.remove();
     const cfg = BASEMAPS[basemap];
     if (!cfg.url) return;
@@ -934,7 +1067,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [basemap, safeInvalidateSize]);
+  }, [basemap, appleToken.satelliteUrl, appleToken.hybridUrl, safeInvalidateSize]);
 
   // Keep Leaflet tile grid synchronized whenever shell mode, 2D/3D viewMode, or Golden Ratio split changes
   useEffect(() => {
@@ -1237,13 +1370,15 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       );
       const hiResMinZoom =
         (overlayMode === 'spectral' || overlayMode === 'gee') && isMosaicHiRes
-          ? !hasMid && overlayConfig.minZoom && overlayConfig.minZoom < 9
+          ? !hasMid && !hasWorld && overlayConfig.minZoom && overlayConfig.minZoom < 9
             ? overlayConfig.minZoom
+            : !hasMid && hasWorld
+            ? Math.max(5, overlayConfig.minZoom ?? 5)
             : 9
           : hasMid
           ? 9
           : hasWorld
-          ? 5
+          ? Math.max(5, overlayConfig.minZoom ?? 5)
           : overlayConfig.minZoom ?? (isPcHiRes ? 6 : 2);
       if (hiResUrl) {
         const primaryLayer = L.tileLayer(toProxySafeTileUrl(hiResUrl), {
@@ -1279,7 +1414,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
         opacity: isTieredScopePane ? 1 : opacity,
         minZoom: spectralScope === 'zone' ? 2 : (overlayConfig.minZoom ?? 2),
         maxNativeZoom: overlayConfig.maxNativeZoom,
-        maxZoom: 18,
+        maxZoom: 22,
         detectRetina: false,
         updateWhenIdle: true,
         updateWhenZooming: false,
@@ -1515,10 +1650,10 @@ export const MapCanvas: React.FC<Props> = React.memo(({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || overlayMode !== 'gee' || !geeExecution) return;
-    const isCoarseGlobal = geeExecution.max_native_zoom <= 7;
+    const isCoarseGlobal = geeExecution.max_native_zoom <= 8;
     const minAuthenticZoom = geeExecution.min_zoom ?? (isCoarseGlobal ? 5 : 10);
     const targetZoom = isCoarseGlobal
-      ? Math.max(5, Math.min(7, geeExecution.zoom))
+      ? Math.max(5, Math.min(geeExecution.max_native_zoom, geeExecution.zoom))
       : Math.max(Math.max(10, minAuthenticZoom), Math.min(14, geeExecution.zoom));
     const isLite =
       typeof document !== 'undefined' && document.documentElement.dataset.perfTier === 'lite';
@@ -2074,6 +2209,8 @@ export const MapCanvas: React.FC<Props> = React.memo(({
         >
           <Globe3DLayer
             basemap={basemap}
+            appleSatelliteUrl={appleToken.satelliteUrl}
+            appleHybridUrl={appleToken.hybridUrl}
             overlayMode={overlayMode}
             overlayConfig={overlayConfig}
             opacity={opacity}

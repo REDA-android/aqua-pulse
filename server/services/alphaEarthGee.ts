@@ -17,7 +17,7 @@ export interface AlphaEarthData {
 }
 
 function getDefaultGeeProject(): string {
-  return process.env.GEE_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'perceptive-robot-tdpgw';
+  return process.env.GEE_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'openclaw-bot-494215';
 }
 
 function formatUtcDateDaysAgo(daysAgo: number): string {
@@ -55,7 +55,7 @@ export function buildGeeEditorScript(
   yearEnd = 2024,
   radiusM = 2000
 ): string {
-  return `// AQUA-PULSE Background Engine — AlphaEarth 64D + Sentinel-2 NDWI
+  return `// TERRA-PULSE Background Engine — AlphaEarth 64D + Sentinel-2 NDWI
 var point = ee.Geometry.Point([${lon.toFixed(5)}, ${lat.toFixed(5)}]);
 var roi = point.buffer(${radiusM});
 var embeddings = ee.ImageCollection('GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL');

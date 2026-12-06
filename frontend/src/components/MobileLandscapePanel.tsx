@@ -65,7 +65,7 @@ export const MobileLandscapePanel: React.FC<Props> = React.memo(
 
     return (
       <aside
-        aria-label="Panneau Studio Paysage AQUA-PULSE"
+        aria-label="Panneau Studio Paysage TERRA-PULSE"
         aria-hidden={isHidden}
         data-landscape-split={splitMode}
         style={{ width: `${renderedWidthPct}%` }}

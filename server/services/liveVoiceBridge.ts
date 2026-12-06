@@ -47,7 +47,7 @@ function safeSend(ws: WebSocket, payload: Record<string, unknown>): void {
 
 function buildVoiceSystemInstruction(ctx?: ClientStartPayload['context']): string {
   const base =
-    "Tu es l'assistant vocal temps réel d'AQUA-PULSE, expert en hydrologie satellitaire, stress hydrique et gestion de l'eau. Réponds en français de manière naturelle, concise et précise, adaptée à une conversation vocale.";
+    "Tu es l'assistant vocal temps réel de TERRA-PULSE, expert en observation satellitaire de la Terre, sciences de l'environnement, végétation, sols, climat et hydrologie. Réponds en français de manière naturelle, concise et précise, adaptée à une conversation vocale.";
   if (ctx && typeof ctx.latitude === 'number' && typeof ctx.longitude === 'number') {
     const label = ctx.placeName || `${ctx.latitude.toFixed(3)}, ${ctx.longitude.toFixed(3)}`;
     const risk =

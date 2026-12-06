@@ -3,7 +3,7 @@ import { Button } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import { LiquidGlassSurface } from './components/LiquidGlassSurface';
 import {
-  Droplets,
+  Globe,
   Loader2,
   AlertTriangle,
   Activity,
@@ -23,6 +23,7 @@ import {
   AoiPolygon,
   BasemapId,
   BiDateCompareState,
+  GeeCloudState,
   GeeDatasetItem,
   GeeExecutionResult,
   GeocodeResult,
@@ -41,6 +42,7 @@ import {
   evaluateWatchZonesApi,
   executeGeeScript,
   fetchEarthScience,
+  fetchGeeCloudStatus,
   fetchGemmaBrief,
   fetchLiveSpectralTile,
   fetchNasaSoilHeatmap,
@@ -49,6 +51,11 @@ import {
   updateCachedAnalysisBrief,
   updateCachedAnalysisEarthScience,
 } from './services/api';
+import {
+  getGeeAccessToken,
+  signInWithGoogleEarthEngine,
+  subscribeGeeAccessToken,
+} from './services/firebase';
 import {
   LocalGeoTarget,
   parseGeoFilesFallback,
@@ -100,6 +107,14 @@ import { pickDefaultCompareIndex } from './utils/spectralCompare';
 import type { SpectralScope } from './utils/spectralAdvisor';
 import { shouldShowMobileSplashOnInit } from './utils/mobileIntro';
 import { PhoneIntroOverlay } from './components/phone/PhoneIntroOverlay';
+
+const DEFAULT_GEE_CLOUD_PROJECT = 'openclaw-bot-494215';
+
+function isCloudOnlyGeeScript(script: string): boolean {
+  return /\b(reduceRegion|reduceRegions|reduceNeighborhood|ee\.Classifier|stratifiedSample|sampleRegions|FeatureCollection|print)\b|\.map\s*\(|SATELLITE_EMBEDDING|ALPHAEARTH|ERA5_LAND|ECMWF\/ERA5/i.test(
+    script
+  );
+}
 
 export const App: React.FC = () => {
   const {
@@ -186,7 +201,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<StudioTab>('telemetry');
 
   // Map & live satellite overlays
-  const [basemap, setBasemap] = useState<BasemapId>('esri');
+  const [basemap, setBasemap] = useState<BasemapId>('apple4k');
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [overlayMode, setOverlayMode] = useState<MapOverlayMode>('none');
   const [opacity, setOpacity] = useState<number>(0.78);
@@ -201,12 +216,81 @@ export const App: React.FC = () => {
   const [spectralScopeSeq, setSpectralScopeSeq] = useState(0);
   const [spectralApplySeq, setSpectralApplySeq] = useState(0);
 
-  // Executable GEE Engine state
+  // Executable GEE Engine state (Real Google Earth Engine Cloud + Open-Cloud fallback)
   const [geeExecution, setGeeExecution] = useState<GeeExecutionResult | null>(null);
   const [geeLoading, setGeeLoading] = useState(false);
   const [geeError, setGeeError] = useState<string | null>(null);
   const [geeExecSeq, setGeeExecSeq] = useState(0);
   const [executingGeeId, setExecutingGeeId] = useState<string | null>(null);
+  const [geeCloud, setGeeCloud] = useState<GeeCloudState>({
+    connected: false,
+    mode: 'open_cloud',
+    projectId: DEFAULT_GEE_CLOUD_PROJECT,
+    verifying: false,
+    error: null,
+    email: null,
+    latencyMs: null,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchGeeCloudStatus()
+      .then((status) => {
+        if (cancelled) return;
+        const resolvedProject = status.defaultProjectId || DEFAULT_GEE_CLOUD_PROJECT;
+        if (status.serverConfigured) {
+          setGeeCloud({
+            connected: true,
+            mode: 'service_account',
+            projectId: resolvedProject,
+            verifying: false,
+            error: null,
+            email: null,
+            latencyMs: null,
+          });
+        } else {
+          setGeeCloud((prev) => ({
+            ...prev,
+            projectId: prev.projectId || resolvedProject,
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncToken = (token: string | null) => {
+      setGeeCloud((prev) => {
+        if (prev.mode === 'service_account' && prev.connected) return prev;
+        if (token) {
+          return {
+            connected: true,
+            mode: 'oauth',
+            projectId: prev.projectId || DEFAULT_GEE_CLOUD_PROJECT,
+            verifying: false,
+            error: null,
+            email: user?.email ?? prev.email,
+            latencyMs: prev.latencyMs,
+          };
+        }
+        return {
+          connected: false,
+          mode: 'open_cloud',
+          projectId: prev.projectId || DEFAULT_GEE_CLOUD_PROJECT,
+          verifying: false,
+          error: null,
+          email: null,
+          latencyMs: null,
+        };
+      });
+    };
+
+    syncToken(getGeeAccessToken());
+    return subscribeGeeAccessToken(syncToken);
+  }, [user?.email]);
 
   const [compareMode, setCompareMode] = useState(false);
   const [compareRightIndex, setCompareRightIndex] = useState<string>('NDVI');
@@ -652,17 +736,51 @@ export const App: React.FC = () => {
 
   const geeReqIdRef = useRef(0);
   const handleExecuteGeeScript = useCallback(
-    async (script: string, datasetId?: string) => {
+    async (
+      script: string,
+      datasetMeta?: { id?: string; type?: string; title?: string; executable?: boolean } | string
+    ) => {
       const reqId = ++geeReqIdRef.current;
+      const meta =
+        typeof datasetMeta === 'string'
+          ? { id: datasetMeta }
+          : datasetMeta ?? {};
       setGeeLoading(true);
       setGeeError(null);
-      if (datasetId) setExecutingGeeId(datasetId);
+      if (meta.id) setExecutingGeeId(meta.id);
       const fallback = selectedCoords ?? mapCenterRef.current;
       try {
+        const activeProjectId = geeCloud.projectId || DEFAULT_GEE_CLOUD_PROJECT;
+        let accessToken = getGeeAccessToken();
+        const needsCloudAuth =
+          geeCloud.mode !== 'service_account' &&
+          !accessToken &&
+          (meta.executable === false || (script ? isCloudOnlyGeeScript(script) : false));
+
+        if (needsCloudAuth) {
+          const authRes = await signInWithGoogleEarthEngine();
+          accessToken = authRes.accessToken;
+          setGeeCloud({
+            connected: true,
+            mode: 'oauth',
+            projectId: activeProjectId,
+            verifying: false,
+            error: null,
+            email: authRes.user.email ?? user?.email ?? null,
+            latencyMs: null,
+          });
+        }
+
+        const useCloudEngine = geeCloud.mode === 'service_account' || Boolean(accessToken);
         const result = await executeGeeScript({
           script,
           latitude: fallback.lat,
           longitude: fallback.lon,
+          projectId: useCloudEngine ? activeProjectId : undefined,
+          accessToken,
+          datasetId: meta.id,
+          datasetType: meta.type,
+          datasetTitle: meta.title,
         });
         if (geeReqIdRef.current !== reqId) return;
         setGeeExecution(result);
@@ -675,7 +793,15 @@ export const App: React.FC = () => {
         setGeeExecSeq((s) => s + 1);
       } catch (err: any) {
         if (geeReqIdRef.current !== reqId) return;
-        const msg = err?.message || "Impossible d'exécuter ce script GEE sur la carte.";
+        const code = err?.code;
+        const msg =
+          code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request'
+            ? 'Autorisation Google Earth Engine annulée.'
+            : code === 'auth/popup-blocked'
+            ? 'Fenêtre OAuth Google bloquée par le navigateur. Autorisez les popups ou utilisez les couches Open-Cloud.'
+            : code === 'auth/unauthorized-domain'
+            ? 'Domaine non autorisé pour la popup OAuth Google Earth Engine sur cet aperçu.'
+            : err?.message || "Impossible d'exécuter ce script GEE sur la carte.";
         setGeeError(msg);
         setError(msg);
       } finally {
@@ -685,18 +811,25 @@ export const App: React.FC = () => {
         }
       }
     },
-    [selectedCoords]
+    [selectedCoords, geeCloud.mode, geeCloud.projectId, user?.email]
   );
 
   const handleExecuteGeeDataset = useCallback(
     async (ds: GeeDatasetItem) => {
-      if (ds.executable === false) {
-        const msg =
-          ds.unavailable_reason ||
-          "Ce dataset requiert Google Earth Engine Cloud. Aucun indice de substitution n'est appliqué.";
-        setGeeError(msg);
+      const hasTokenOrServer = geeCloud.mode === 'service_account' || Boolean(getGeeAccessToken());
+      if (hasTokenOrServer || ds.executable === false) {
+        await handleExecuteGeeScript('', {
+          id: ds.id,
+          type: ds.type,
+          title: ds.title,
+          executable: ds.executable,
+        });
+        if (viewport.isPhone) {
+          setSheetDetent('compact');
+        }
         return;
       }
+
       const target = selectedCoords ?? mapCenterRef.current;
       const safeName = ds.title.replace(/'/g, '');
       const rawSample = ds.sample_code?.trim() ?? '';
@@ -713,12 +846,17 @@ var point = ee.Geometry.Point([${target.lon.toFixed(5)}, ${target.lat.toFixed(5)
 var col = ee.ImageCollection('${ds.id}').filterBounds(point);
 Map.centerObject(point, 10);
 Map.addLayer(col.first(), {}, '${safeName}');`;
-      await handleExecuteGeeScript(script, ds.id);
+      await handleExecuteGeeScript(script, {
+        id: ds.id,
+        type: ds.type,
+        title: ds.title,
+        executable: ds.executable,
+      });
       if (viewport.isPhone) {
         setSheetDetent('compact');
       }
     },
-    [selectedCoords, handleExecuteGeeScript, viewport.isPhone]
+    [geeCloud.mode, selectedCoords, handleExecuteGeeScript, viewport.isPhone]
   );
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -986,7 +1124,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
       ? FlaskConical
       : activeTab === 'assistant'
       ? MessageSquare
-      : Droplets;
+      : Globe;
 
   const activeError = error || authError;
 
@@ -999,7 +1137,14 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
 
   const studioContent = (
     <React.Suspense fallback={studioFallback}>
-      <div key={activeTab} className="phi-enter-up space-y-phi-3">
+      <div
+        key={activeTab}
+        className={
+          activeTab === 'assistant'
+            ? 'phi-enter-up h-full flex-1 min-h-0 flex flex-col'
+            : 'phi-enter-up space-y-phi-3'
+        }
+      >
         {activeTab === 'telemetry' && (
           <TelemetryView
             data={analysis}
@@ -1019,6 +1164,9 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onDeleteSavedZone={handleDeleteSavedZone}
             onOpenTimeSeries={() => openMonitoringTab('series')}
             onOpenAlerts={() => openMonitoringTab('alerts')}
+            onOpenMap={viewport.isPhone ? handlePhoneSelectMap : undefined}
+            onUseGps={handleGps}
+            gpsBusy={gpsBusy}
             isPhone={viewport.isPhone}
           />
         )}
@@ -1054,6 +1202,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             geeExecution={geeExecution}
             geeLoading={geeLoading}
             geeError={geeError}
+            geeCloud={geeCloud}
             onExecuteGeeScript={(script) => void handleExecuteGeeScript(script)}
             mapCenter={mapCenter}
             isPhone={viewport.isPhone}
@@ -1070,6 +1219,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             isGeeActive={overlayMode === 'gee' && Boolean(geeExecution)}
             geeExecution={geeExecution}
             geeError={geeError}
+            geeCloud={geeCloud}
             onExecuteGeeDataset={(ds) => void handleExecuteGeeDataset(ds)}
             onInspectGeeResult={() => setActiveTab('satellite')}
             isPhone={viewport.isPhone}

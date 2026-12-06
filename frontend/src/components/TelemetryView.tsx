@@ -17,6 +17,8 @@ import {
   Trash2,
   BellRing,
   ChevronDown,
+  LocateFixed,
+  Map as MapIcon,
 } from 'lucide';
 import { isMissingMetricValue } from '../utils/mobileFormatting';
 import {
@@ -939,6 +941,9 @@ interface Props {
   onDeleteSavedZone: (id: string) => void;
   onOpenTimeSeries?: () => void;
   onOpenAlerts?: () => void;
+  onOpenMap?: () => void;
+  onUseGps?: () => void;
+  gpsBusy?: boolean;
   isPhone?: boolean;
 }
 
@@ -961,23 +966,55 @@ export const TelemetryView: React.FC<Props> = React.memo(
     onDeleteSavedZone,
     onOpenTimeSeries,
     onOpenAlerts,
+    onOpenMap,
+    onUseGps,
+    gpsBusy = false,
     isPhone = false,
   }) => {
     if (!data) {
       return (
-        <section aria-labelledby="empty-telemetry-heading" className="space-y-4">
-          <div className="py-8 px-4 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center mx-auto text-slate-400">
+        <section aria-labelledby="empty-telemetry-heading" className="space-y-3.5">
+          <div className="spatial-card rounded-2xl p-5 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center mx-auto text-sky-300">
               <MorphIcon icon={Gauge} size={22} strokeWidth={1.8} reducedMotion="user" />
             </div>
-            <div className="space-y-1">
-              <h2 id="empty-telemetry-heading" className="text-sm font-bold text-white">
-                En attente d'une zone sur Terre
+
+            <div className="space-y-1.5">
+              <h2 id="empty-telemetry-heading" className="text-[15px] font-bold text-white">
+                En attente d&apos;une zone sur Terre
               </h2>
-              <p className="text-xs text-slate-400 leading-relaxed max-w-[260px] mx-auto">
-                Cliquez sur la carte satellite ou utilisez la barre de recherche pour charger NASA POWER, Open-Meteo, Copernicus, SoilGrids, USGS &amp; GBIF.
+              <p className="text-xs text-slate-400 leading-relaxed max-w-[280px] mx-auto">
+                Sélectionnez un point sur la carte ou lancez une géolocalisation pour charger l&apos;analyse complète.
               </p>
             </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+              {onOpenMap && (
+                <button
+                  type="button"
+                  onClick={onOpenMap}
+                  className="min-h-[42px] px-4 rounded-xl bg-sky-500/18 hover:bg-sky-500/26 active:bg-sky-500/32 border border-sky-400/45 text-sky-100 text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+                >
+                  <MorphIcon icon={MapIcon} size={15} reducedMotion="user" />
+                  <span>Choisir sur la carte</span>
+                </button>
+              )}
+              {onUseGps && (
+                <button
+                  type="button"
+                  onClick={onUseGps}
+                  disabled={gpsBusy}
+                  className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.16] border border-white/12 text-slate-100 text-xs font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <MorphIcon icon={LocateFixed} size={15} className="text-emerald-300" reducedMotion="user" />
+                  <span>{gpsBusy ? 'Localisation...' : 'Ma position GPS'}</span>
+                </button>
+              )}
+            </div>
+
+            <p className="text-[11px] text-slate-500 pt-2 border-t border-white/[0.06]">
+              Climat &amp; Eau · Sols &amp; Végétation · Biodiversité &amp; Risques
+            </p>
           </div>
           <SavedZonesCard
             items={savedAnalyses}

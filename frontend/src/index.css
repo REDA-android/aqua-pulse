@@ -60,6 +60,18 @@
   h3,
   .font-display {
     font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  }
+
+  h1 {
+    letter-spacing: -0.005em;
+  }
+
+  h2,
+  h3 {
+    letter-spacing: 0;
+  }
+
+  .font-display {
     letter-spacing: -0.02em;
   }
 
@@ -105,14 +117,11 @@
   }
 
   .spatial-card {
-    background:
-      linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(15, 23, 42, 0.56) 34%, rgba(7, 12, 24, 0.72) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    content-visibility: auto;
-    contain-intrinsic-size: auto 108px;
+    background: rgba(11, 18, 33, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.085);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
-      0 6px 18px -10px rgba(0, 0, 0, 0.4);
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 8px 24px -14px rgba(0, 0, 0, 0.55);
   }
 
   .spatial-card-hover {
@@ -122,10 +131,15 @@
       transform var(--motion-phi-fast) var(--motion-phi-curve);
   }
   .spatial-card-hover:hover {
-    background:
-      linear-gradient(165deg, rgba(255, 255, 255, 0.1) 0%, rgba(22, 34, 58, 0.68) 40%, rgba(10, 17, 32, 0.78) 100%);
-    border-color: rgba(56, 189, 248, 0.34);
+    background: rgba(16, 26, 46, 0.9);
+    border-color: rgba(56, 189, 248, 0.3);
     transform: translate3d(0, -1px, 0);
+  }
+
+  /* Soft right-edge fade mask for horizontal scroll strips on mobile tabs */
+  .aq-scroll-fade-x {
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
   }
 
   .liquid-glass-divider {
@@ -774,3 +788,10 @@ html[data-perf-tier='lite'] .lg-glass {
     animation: none !important;
   }
 }
+
+/* Apple Maps 4K Ultra HD satellite crispness (scoped strictly to Apple 4K base tiles, never spectral overlays) */
+.aq-apple-4k-tiles {
+  image-rendering: -webkit-optimize-contrast;
+  filter: contrast(1.08) saturate(1.1) brightness(1.02);
+}
+

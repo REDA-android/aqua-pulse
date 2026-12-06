@@ -16,7 +16,6 @@ import {
   Code2,
   Columns2,
   ArrowLeftRight,
-  Wand2,
   Thermometer,
   Play,
   RotateCcw,
@@ -25,6 +24,7 @@ import {
 import { fetchSpectralIndices } from '../services/api';
 import {
   AnalysisResponse,
+  GeeCloudState,
   GeeExecutionResult,
   LiveSpectralTile,
   MapOverlayMode,
@@ -32,7 +32,7 @@ import {
   SoilMoistureParam,
   SpectralIndexItem,
 } from '../types';
-import { recommendSpectralIndex, SpectralScope } from '../utils/spectralAdvisor';
+import type { SpectralScope } from '../utils/spectralAdvisor';
 import { SOIL_HEATMAP_GRADIENT } from '../utils/soilHeatmap';
 import { DynamicSpectralLegend } from './DynamicSpectralLegend';
 
@@ -66,15 +66,16 @@ interface Props {
   geeExecution: GeeExecutionResult | null;
   geeLoading: boolean;
   geeError: string | null;
+  geeCloud?: GeeCloudState;
   onExecuteGeeScript: (script: string) => void;
   mapCenter: { lat: number; lon: number };
   isPhone?: boolean;
 }
 
-const QUICK_INDICES = ['NDWI', 'MNDWI', 'NDVI', 'NDMI', 'NBR', 'AWEInsh', 'WRI', 'BSI'];
+const QUICK_INDICES = ['NDVI', 'NDWI', 'MNDWI', 'NDMI', 'NBR', 'BSI', 'NDBI', 'EVI'];
 
 function buildDefaultGeeScript(lat: number, lon: number): string {
-  return `// AQUA-PULSE Engine — Sentinel-2 L2A Surface Reflectance (10m RGB)
+  return `// TERRA-PULSE Engine — Sentinel-2 L2A Surface Reflectance (10m RGB)
 var point = ee.Geometry.Point([${lon.toFixed(5)}, ${lat.toFixed(5)}]);
 var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
   .filterBounds(point)
@@ -85,7 +86,15 @@ Map.addLayer(s2.median().select(['B4', 'B3', 'B2']), {min: 0, max: 3000}, 'Senti
 }
 
 function buildGeePresetScript(
-  preset: 's2_rgb' | 's2_ndwi' | 'landsat_rgb' | 'modis_ndvi' | 'dem_30m',
+  preset:
+    | 's2_rgb'
+    | 's2_ndwi'
+    | 'mask_reduce'
+    | 'alphaearth_64d'
+    | 'random_forest'
+    | 'era5_land'
+    | 'landsat_rgb'
+    | 'dem_30m',
   lat: number,
   lon: number
 ): string {
@@ -97,27 +106,90 @@ ${pt}
 var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED').filterBounds(point);
 var ndwi = s2.median().normalizedDifference(['B3', 'B8']);
 Map.centerObject(point, 11);
-Map.addLayer(ndwi, {min: -0.45, max: 0.45}, 'Sentinel-2 NDWI 10m');`;
+Map.addLayer(ndwi, {min: -0.45, max: 0.45, palette: ['#7c2d12', '#f8fafc', '#0284c7', '#0c4a6e']}, 'Sentinel-2 NDWI 10m');`;
+  }
+  if (preset === 'mask_reduce') {
+    return `// GEE Cloud Natif · Masque nuages SCL + Réducteur statistique local
+${pt}
+var region = point.buffer(5000);
+function maskS2(img) {
+  var scl = img.select('SCL');
+  var clean = scl.neq(3).and(scl.neq(8)).and(scl.neq(9)).and(scl.neq(10));
+  return img.updateMask(clean).divide(10000);
+}
+var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(region)
+  .filterDate('2025-01-01', '2026-12-31')
+  .map(maskS2)
+  .median();
+var ndvi = s2.normalizedDifference(['B8', 'B4']).rename('NDVI');
+var stats = ndvi.reduceRegion({reducer: ee.Reducer.mean(), geometry: region, scale: 30, bestEffort: true});
+print('NDVI moyen (5 km)', stats.get('NDVI'));
+Map.centerObject(point, 11);
+Map.addLayer(ndvi, {min: -0.1, max: 0.8, palette: ['#7c2d12', '#fef08a', '#22c55e', '#064e3b']}, 'S2 Masqué + ReduceRegion');`;
+  }
+  if (preset === 'alphaearth_64d') {
+    return `// GEE Cloud Natif · Google DeepMind AlphaEarth Foundations 64D
+${pt}
+var emb = ee.ImageCollection('GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL')
+  .filterBounds(point)
+  .sort('system:time_start', false)
+  .first();
+var vec = emb.reduceRegion({reducer: ee.Reducer.first(), geometry: point, scale: 10, bestEffort: true});
+print('Dimensions AlphaEarth', emb.bandNames().size());
+print('A00..A03', ee.Dictionary(vec).select(['A00', 'A01', 'A02', 'A03']));
+Map.centerObject(point, 11);
+Map.addLayer(emb, {bands: ['A01', 'A16', 'A09'], min: -0.3, max: 0.3}, 'AlphaEarth 64D (A01/A16/A09)');`;
+  }
+  if (preset === 'random_forest') {
+    return `// GEE Cloud Natif · Classification Random Forest (Eau / Végétation / Sol)
+${pt}
+var region = point.buffer(12000);
+var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(region)
+  .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 15))
+  .median()
+  .select(['B2', 'B3', 'B4', 'B8', 'B11']);
+var ndwi = s2.normalizedDifference(['B3', 'B8']);
+var ndvi = s2.normalizedDifference(['B8', 'B4']);
+var pseudoLabel = ee.Image(0).where(ndvi.gt(0.32), 1).where(ndwi.gt(0.05), 2).rename('cls');
+var samples = s2.addBands(pseudoLabel).stratifiedSample({
+  numPoints: 60, classBand: 'cls', region: region, scale: 30, geometries: false
+});
+var rf = ee.Classifier.smileRandomForest(20).train({
+  features: samples, classProperty: 'cls', inputProperties: ['B2', 'B3', 'B4', 'B8', 'B11']
+});
+var classified = s2.classify(rf);
+print('Arbres RF entraînés', 20);
+Map.centerObject(point, 11);
+Map.addLayer(classified, {min: 0, max: 2, palette: ['#d97706', '#16a34a', '#0284c7']}, 'Random Forest (Sol/Vég/Eau)');`;
+  }
+  if (preset === 'era5_land') {
+    return `// GEE Cloud Natif · ECMWF ERA5-Land Température 2m (°C)
+${pt}
+var era5 = ee.ImageCollection('ECMWF/ERA5_LAND/DAILY_AGGR')
+  .sort('system:time_start', false)
+  .limit(30)
+  .select('temperature_2m')
+  .mean()
+  .subtract(273.15);
+var localT = era5.reduceRegion({reducer: ee.Reducer.first(), geometry: point, scale: 11132});
+print('Température 30j (°C)', localT.get('temperature_2m'));
+Map.centerObject(point, 7);
+Map.addLayer(era5, {min: 0, max: 40, palette: ['#1d4ed8', '#38bdf8', '#fde047', '#f97316', '#b91c1c']}, 'ERA5-Land Température 2m (°C)');`;
   }
   if (preset === 'landsat_rgb') {
     return `// USGS Landsat 9 C2 L2 · Surface Reflectance RGB (30m)
 ${pt}
 var l9 = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2').filterBounds(point);
 Map.centerObject(point, 10);
-Map.addLayer(l9.median().select(['SR_B4', 'SR_B3', 'SR_B2']), {min: 0, max: 0.3}, 'Landsat 9 RGB 30m');`;
-  }
-  if (preset === 'modis_ndvi') {
-    return `// MODIS Terra 16-Day · NDVI 250m (MOD13Q1)
-${pt}
-var modis = ee.ImageCollection('MODIS/061/MOD13Q1').select('NDVI');
-Map.centerObject(point, 8);
-Map.addLayer(modis.mean(), {min: -0.1, max: 0.85}, 'MODIS Terra NDVI 250m');`;
+Map.addLayer(l9.median().select(['SR_B4', 'SR_B3', 'SR_B2']), {min: 7000, max: 22000}, 'Landsat 9 RGB 30m');`;
   }
   return `// Copernicus DEM GLO-30 · Relief 30m
 ${pt}
 var dem = ee.ImageCollection('COPERNICUS/DEM/GLO30').select('DEM');
 Map.centerObject(point, 10);
-Map.addLayer(dem.mosaic(), {min: -50, max: 2500}, 'Copernicus DEM GLO-30');`;
+Map.addLayer(dem.mosaic(), {min: -50, max: 2500, palette: ['#0f172a', '#22c55e', '#f59e0b', '#ffffff']}, 'Copernicus DEM GLO-30');`;
 }
 
 export const SatelliteView: React.FC<Props> = React.memo(({
@@ -150,6 +222,7 @@ export const SatelliteView: React.FC<Props> = React.memo(({
   geeExecution,
   geeLoading,
   geeError,
+  geeCloud,
   onExecuteGeeScript,
   mapCenter,
   isPhone = false,
@@ -162,10 +235,8 @@ export const SatelliteView: React.FC<Props> = React.memo(({
   );
   const [geeScriptDirty, setGeeScriptDirty] = useState(false);
 
-  const terrainSuggestion = recommendSpectralIndex(data);
-
   useEffect(() => {
-    fetchSpectralIndices({ domain: 'water', limit: 50 })
+    fetchSpectralIndices({ domain: 'all', limit: 400, computable: true })
       .then((res) => setWaterIndices(res.items.filter((i) => i.s2_computable !== false)))
       .catch(() => {});
   }, []);
@@ -313,7 +384,7 @@ export const SatelliteView: React.FC<Props> = React.memo(({
 
         {isPhone ? (
           <div
-            className="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5"
+            className="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar pb-0.5 pr-6 aq-scroll-fade-x"
             role="group"
             aria-label="Sélecteur de couche satellitaire"
             data-testid="mobile-sat-layers-row"
@@ -381,6 +452,12 @@ export const SatelliteView: React.FC<Props> = React.memo(({
               );
             })}
           </div>
+        )}
+
+        {!data && (
+          <p className="text-[11px] text-slate-400 leading-snug">
+            Sélectionnez un point sur la carte pour débloquer <span className="text-slate-300">Eau Sol</span>, <span className="text-slate-300">Végétation</span> et <span className="text-slate-300">Chaleur</span>.
+          </p>
         )}
 
         {/* Dedicated NASA POWER Soil Moisture Heatmap Controls */}
@@ -572,85 +649,11 @@ export const SatelliteView: React.FC<Props> = React.memo(({
           </div>
         </div>
 
-        {/* Terrain-Adaptive Spectral Suggestion */}
-        <div
-          aria-label="Suggestion d'indice spectral selon le terrain"
-          className={`rounded-xl bg-[#060a14]/75 border border-sky-400/25 ${
-            isPhone ? 'p-2.5 space-y-1.5' : 'p-2.5 space-y-2'
-          }`}
-        >
-          {isPhone ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">
-                  <MorphIcon icon={Wand2} size={12} className="text-sky-400 shrink-0" reducedMotion="user" />
-                  <span className="truncate">
-                    Conseillé : <strong className="text-white">{terrainSuggestion.index}</strong> ·{' '}
-                    {terrainSuggestion.terrainType}
-                  </span>
-                </div>
-                <p className="text-[10.5px] text-slate-400 line-clamp-1 mt-0.5">
-                  {terrainSuggestion.reason}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={anySpectralLoading}
-                onClick={() => handlePickIndex(terrainSuggestion.index)}
-                className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-semibold border shrink-0 whitespace-nowrap disabled:opacity-50 ${
-                  targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral'
-                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                    : 'bg-sky-500 text-slate-950 border-sky-400'
-                }`}
-              >
-                {targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral'
-                  ? 'Actif'
-                  : 'Appliquer'}
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">
-                    <MorphIcon icon={Wand2} size={13} className="text-sky-400 shrink-0" reducedMotion="user" />
-                    <span className="truncate">Suggestion : {terrainSuggestion.terrainType}</span>
-                  </div>
-                  <p className="text-[11px] text-slate-300 leading-snug mt-0.5">{terrainSuggestion.reason}</p>
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono text-slate-400">
-                  Recommandé : <strong className="text-white">{terrainSuggestion.index}</strong> · alt. {terrainSuggestion.secondaryIndex}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral' ? 'glass' : 'filled'}
-                  tint={targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral' ? '#34d399' : '#0284c7'}
-                  disabled={anySpectralLoading}
-                  onClick={() => handlePickIndex(terrainSuggestion.index)}
-                  icon={
-                    targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral' ? (
-                      <MorphIcon icon={Check} size={12} reducedMotion="user" />
-                    ) : undefined
-                  }
-                  className="aq-glisse-btn shrink-0"
-                >
-                  {targetIndexValue === terrainSuggestion.index && overlayMode === 'spectral'
-                    ? `${terrainSuggestion.index} actif`
-                    : `Appliquer ${terrainSuggestion.index}`}
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-
         {/* 8 Quick Apply Spectral Chips (single horizontal scroll row on mobile; 4-col grid on desktop) */}
         <div
           className={
             isPhone
-              ? 'flex flex-nowrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5'
+              ? 'flex flex-nowrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-6 aq-scroll-fade-x'
               : 'grid grid-cols-4 gap-1.5'
           }
           data-testid={isPhone ? 'mobile-sat-quick-indices' : undefined}
@@ -673,11 +676,10 @@ export const SatelliteView: React.FC<Props> = React.memo(({
               <button
                 key={code}
                 type="button"
-                disabled={compareMode && compareSlot === 'right' ? compareRightLoading : spectralLoading}
                 onClick={() => handlePickIndex(code)}
                 className={`${
                   isPhone ? 'min-h-[38px] px-3 shrink-0 whitespace-nowrap' : 'h-8'
-                } rounded-lg font-mono text-[11px] font-semibold border phi-transition disabled:opacity-50 ${chipClass}`}
+                } rounded-lg font-mono text-[11px] font-semibold border phi-transition ${chipClass}`}
               >
                 {code}
               </button>
@@ -691,7 +693,7 @@ export const SatelliteView: React.FC<Props> = React.memo(({
             <details className="rounded-xl bg-[#050811]/70 border border-white/[0.08] overflow-hidden group">
               <summary className="min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 cursor-pointer select-none list-none text-xs font-medium text-slate-200">
                 <span className="truncate">
-                  Tous les indices d&apos;eau ({waterSelectItems.length})
+                  Autres indices spectraux ({waterSelectItems.length})
                 </span>
                 <MorphIcon
                   icon={ChevronDown}
@@ -709,7 +711,7 @@ export const SatelliteView: React.FC<Props> = React.memo(({
                   aria-label={
                     compareMode
                       ? `Choisir un indice spectral pour ${compareSlot === 'left' ? 'Gauche (A)' : 'Droite (B)'}`
-                      : "Choisir un indice spectral d'eau"
+                      : 'Choisir un indice spectral'
                   }
                   items={waterSelectItems}
                   value={targetIndexValue}
@@ -726,7 +728,7 @@ export const SatelliteView: React.FC<Props> = React.memo(({
               aria-label={
                 compareMode
                   ? `Choisir un indice spectral pour ${compareSlot === 'left' ? 'Gauche (A)' : 'Droite (B)'}`
-                  : "Choisir un indice spectral d'eau"
+                  : 'Choisir un indice spectral'
               }
               items={waterSelectItems}
               value={targetIndexValue}
@@ -804,14 +806,18 @@ export const SatelliteView: React.FC<Props> = React.memo(({
       {/* Executable Google Earth Engine Script Console */}
       <details open={overlayMode === 'gee'} className="spatial-card rounded-2xl overflow-hidden group">
         <summary className="px-3.5 py-3 text-xs font-medium text-slate-200 hover:text-white cursor-pointer flex items-center justify-between select-none list-none">
-          <span className="flex items-center gap-2">
-            <MorphIcon icon={Code2} size={14} className="text-emerald-400" reducedMotion="user" />
-            <span>Script GEE Exécutable</span>
-            {overlayMode === 'gee' && geeExecution && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-400/20 text-emerald-300 font-mono text-[9.5px]">
-                Actif
+          <span className="flex items-center gap-2 min-w-0">
+            <MorphIcon icon={Code2} size={14} className="text-emerald-400 shrink-0" reducedMotion="user" />
+            <span className="truncate">Script GEE Exécutable</span>
+            {geeCloud?.connected ? (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-400/20 text-emerald-300 font-mono text-[9.5px] shrink-0">
+                GEE Cloud
               </span>
-            )}
+            ) : overlayMode === 'gee' && geeExecution ? (
+              <span className="px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-300 font-mono text-[9.5px] shrink-0">
+                Open-Cloud
+              </span>
+            ) : null}
           </span>
           <span className="text-[10px] font-mono text-slate-400 group-open:hidden">Ouvrir</span>
           <span className="text-[10px] font-mono text-sky-400 hidden group-open:inline">Masquer</span>
@@ -830,7 +836,11 @@ export const SatelliteView: React.FC<Props> = React.memo(({
               icon={<MorphIcon icon={Play} size={12} strokeWidth={2.4} reducedMotion="user" />}
               className="aq-glisse-btn"
             >
-              {geeLoading ? 'Exécution...' : 'Exécuter sur la carte'}
+              {geeLoading
+                ? 'Exécution...'
+                : geeCloud?.connected
+                ? 'Exécuter sur GEE Cloud'
+                : 'Exécuter sur la carte'}
             </Button>
 
             <Button
@@ -863,11 +873,14 @@ export const SatelliteView: React.FC<Props> = React.memo(({
           <div className="flex flex-wrap gap-1" role="group" aria-label="Modèles de scripts GEE exécutables">
             {(
               [
-                { id: 's2_rgb', label: 'S2 RGB' },
-                { id: 's2_ndwi', label: 'S2 NDWI' },
-                { id: 'landsat_rgb', label: 'Landsat 9' },
-                { id: 'modis_ndvi', label: 'MODIS NDVI' },
-                { id: 'dem_30m', label: 'DEM 30m' },
+                { id: 's2_rgb', label: 'S2 RGB', cloudOnly: false },
+                { id: 's2_ndwi', label: 'S2 NDWI', cloudOnly: false },
+                { id: 'mask_reduce', label: 'Masque + Reduce', cloudOnly: true },
+                { id: 'alphaearth_64d', label: 'AlphaEarth 64D', cloudOnly: true },
+                { id: 'random_forest', label: 'Random Forest', cloudOnly: true },
+                { id: 'era5_land', label: 'ERA5-Land', cloudOnly: true },
+                { id: 'landsat_rgb', label: 'Landsat 9', cloudOnly: false },
+                { id: 'dem_30m', label: 'DEM 30m', cloudOnly: false },
               ] as const
             ).map((preset) => (
               <button
@@ -877,7 +890,16 @@ export const SatelliteView: React.FC<Props> = React.memo(({
                   setGeeScriptText(buildGeePresetScript(preset.id, mapCenter.lat, mapCenter.lon));
                   setGeeScriptDirty(true);
                 }}
-                className="h-6 px-2 rounded-lg text-[10px] font-mono font-semibold bg-white/[0.04] text-slate-300 border border-white/[0.08] hover:bg-emerald-500/15 hover:text-emerald-200 hover:border-emerald-400/35 transition-colors"
+                title={
+                  preset.cloudOnly
+                    ? 'Script JavaScript natif Google Earth Engine Cloud'
+                    : 'Modèle GEE'
+                }
+                className={`h-6 px-2 rounded-lg text-[10px] font-mono font-semibold border transition-colors ${
+                  preset.cloudOnly
+                    ? 'bg-emerald-500/[0.08] text-emerald-200 border-emerald-400/25 hover:bg-emerald-500/20 hover:border-emerald-400/50'
+                    : 'bg-white/[0.04] text-slate-300 border-white/[0.08] hover:bg-emerald-500/15 hover:text-emerald-200 hover:border-emerald-400/35'
+                }`}
               >
                 {preset.label}
               </button>
@@ -893,7 +915,7 @@ export const SatelliteView: React.FC<Props> = React.memo(({
               setGeeScriptText(e.target.value);
               setGeeScriptDirty(true);
             }}
-            rows={7}
+            rows={8}
             spellCheck={false}
             className="w-full rounded-xl bg-[#04070f] border border-white/10 p-2.5 font-mono text-[10.5px] text-emerald-200/95 leading-relaxed focus:border-emerald-400/60 focus:outline-none scroller resize-y"
           />
@@ -907,7 +929,18 @@ export const SatelliteView: React.FC<Props> = React.memo(({
           {geeExecution && (
             <div className="rounded-xl bg-[#050811] border border-emerald-400/25 p-2.5 space-y-2 text-[10.5px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-emerald-300 truncate">{geeExecution.layer_name}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-semibold text-emerald-300 truncate">{geeExecution.layer_name}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-mono text-[9px] shrink-0 ${
+                      geeExecution.engine_mode === 'gee_cloud'
+                        ? 'bg-emerald-400/20 text-emerald-200'
+                        : 'bg-sky-400/15 text-sky-300'
+                    }`}
+                  >
+                    {geeExecution.engine_mode === 'gee_cloud' ? 'GEE Cloud v1' : 'Open-Cloud'}
+                  </span>
+                </div>
                 <span className="font-mono text-slate-400 shrink-0">
                   {geeExecution.center.lat.toFixed(2)}°, {geeExecution.center.lon.toFixed(2)}°
                 </span>
@@ -923,6 +956,20 @@ export const SatelliteView: React.FC<Props> = React.memo(({
                       <div className="font-mono text-[11px] font-bold text-white truncate">{m.value}</div>
                     </div>
                   ))}
+                </div>
+              )}
+              {geeExecution.console_outputs && geeExecution.console_outputs.length > 0 && (
+                <div className="rounded-lg bg-[#03060c] border border-emerald-400/20 p-2 space-y-1">
+                  <div className="text-[9.5px] font-mono uppercase tracking-wider text-emerald-300">
+                    Console GEE print()
+                  </div>
+                  <div className="space-y-0.5 font-mono text-[10px] text-slate-200 overflow-x-auto scroller">
+                    {geeExecution.console_outputs.map((line, idx) => (
+                      <p key={idx} className="break-all">
+                        {line}
+                      </p>
+                    ))}
+                  </div>
                 </div>
               )}
               <div className="space-y-0.5 font-mono text-[9.5px] text-slate-400">

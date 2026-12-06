@@ -39,6 +39,8 @@ export interface ParsedGeeScript {
 
 export interface GeeExecutionResult {
   ok: boolean;
+  engine_mode?: 'gee_cloud' | 'open_cloud_fallback';
+  project_id?: string | null;
   layer_name: string;
   dataset_id: string;
   sensor?: SpectralSensor;
@@ -66,6 +68,8 @@ export interface GeeExecutionResult {
   cloud_cover_pct: number | null;
   metrics: Array<{ label: string; value: string }>;
   logs: string[];
+  console_outputs?: string[];
+  layers?: Array<{ name: string; tile_url: string; shown: boolean; opacity: number }>;
   source: string;
 }
 
@@ -803,7 +807,7 @@ export async function executeGeeScript(params: {
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
       sensor: 'sentinel-2-l2a',
-      min_zoom: 7,
+      min_zoom: 9,
       center: { lat: parsed.lat, lon: parsed.lon },
       zoom: Math.max(10, parsed.zoom),
       tile_url: s2.tile_url,
@@ -857,7 +861,7 @@ export async function executeGeeScript(params: {
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
       sensor: 'landsat-c2-l2',
-      min_zoom: 6,
+      min_zoom: 8,
       center: { lat: parsed.lat, lon: parsed.lon },
       zoom: Math.max(9, parsed.zoom),
       tile_url: ls.tile_url,
@@ -911,7 +915,7 @@ export async function executeGeeScript(params: {
       ok: true,
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
-      min_zoom: 2,
+      min_zoom: isEvi ? 5 : 2,
       center: { lat: parsed.lat, lon: parsed.lon },
       zoom: Math.min(Math.max(6, parsed.zoom), 10),
       tile_url: modis.tile_url,
@@ -962,7 +966,7 @@ export async function executeGeeScript(params: {
       ok: true,
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
-      min_zoom: 2,
+      min_zoom: 5,
       center: { lat: parsed.lat, lon: parsed.lon },
       zoom: Math.min(Math.max(6, parsed.zoom), 10),
       tile_url: modisRgb.tile_url,
@@ -1096,7 +1100,7 @@ export async function executeGeeScript(params: {
       ok: true,
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
-      min_zoom: 3,
+      min_zoom: 7,
       center: { lat: parsed.lat, lon: parsed.lon },
       zoom: Math.max(9, parsed.zoom),
       tile_url: ndem.tile_url,
@@ -1136,7 +1140,7 @@ export async function executeGeeScript(params: {
       dataset_id: parsed.datasetId,
       min_zoom: 2,
       center: { lat: parsed.lat, lon: parsed.lon },
-      zoom: Math.min(parsed.zoom, 7),
+      zoom: Math.min(parsed.zoom, 6),
       tile_url: gibs.smap_soil_tile_url,
       mosaic_tile_url: null,
       global_mid_tile_url: null,
@@ -1232,7 +1236,7 @@ export async function executeGeeScript(params: {
       ok: true,
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
-      min_zoom: 3,
+      min_zoom: 4,
       center: { lat: parsed.lat, lon: parsed.lon },
       zoom: Math.max(8, parsed.zoom),
       tile_url: jrc.tile_url,
@@ -1291,7 +1295,7 @@ export async function executeGeeScript(params: {
       ok: true,
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
-      min_zoom: 6,
+      min_zoom: 8,
       center: { lat: parsed.lat, lon: parsed.lon },
       zoom: Math.max(9, parsed.zoom),
       tile_url: dem.tile_url,
@@ -1343,9 +1347,9 @@ export async function executeGeeScript(params: {
       ok: true,
       layer_name: parsed.layerName,
       dataset_id: parsed.datasetId,
-      min_zoom: 6,
+      min_zoom: 9,
       center: { lat: parsed.lat, lon: parsed.lon },
-      zoom: Math.max(9, parsed.zoom),
+      zoom: Math.max(10, parsed.zoom),
       tile_url: lulc.tile_url,
       mosaic_tile_url: lulc.mosaic_tile_url,
       global_mid_tile_url: null,

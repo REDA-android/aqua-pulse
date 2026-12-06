@@ -178,7 +178,7 @@ export const GoldenBottomSheet: React.FC<Props> = React.memo(
 
         {/* GOLDEN RATIO 3-DETENT TACTILE BOTTOM SHEET (always mounted for --motion-phi-curve glide) */}
         <aside
-          aria-label="Panneau Studio AQUA-PULSE"
+          aria-label="Panneau Studio TERRA-PULSE"
           aria-hidden={isCompact}
           data-detent={detent}
           data-ratio={`${metrics.sheetRatioPct}`}

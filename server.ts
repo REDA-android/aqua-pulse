@@ -17,6 +17,7 @@ import {
 import type { AssistantLocationContext } from './server/services/aiAssistant.ts';
 import { attachLiveVoiceBridge } from './server/services/liveVoiceBridge.ts';
 import { analyzeAlphaEarthGee } from './server/services/alphaEarthGee.ts';
+import { getAppleMapsToken } from './server/services/appleMapsToken.ts';
 import { TtlCache } from './server/services/cache.ts';
 import {
   getCatalogStats,
@@ -46,6 +47,13 @@ import {
 import { fetchWeatherNextForecast } from './server/services/weatherNext.ts';
 import { fetchEarthScienceProfile } from './server/services/earthScience.ts';
 import { executeGeeScript } from './server/services/geeExecutor.ts';
+import {
+  buildAutoDatasetGeeScript,
+  executeRealGeeCloudScript,
+  getGeeCloudServerStatus,
+  validateGcpProjectId,
+  verifyGeeCloudConnection,
+} from './server/services/geeCloudEngine.ts';
 import {
   computeZonalStatistics,
   evaluateWatchZonesBatch,
@@ -225,9 +233,10 @@ async function createApp() {
     try {
       const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
       const domain = typeof req.query.domain === 'string' ? req.query.domain.slice(0, 40) : 'all';
-      const limit = parseBoundedInt(req.query.limit, 30, 1, 100);
+      const limit = parseBoundedInt(req.query.limit, 30, 1, 500);
       const offset = parseBoundedInt(req.query.offset, 0, 0, 10000);
-      const result = await querySpectralIndices(q, domain, limit, offset);
+      const computableOnly = req.query.computable === 'true' || req.query.computable === '1';
+      const result = await querySpectralIndices(q, domain, limit, offset, computableOnly);
       res.setHeader('Cache-Control', 'public, max-age=600, stale-while-revalidate=3600');
       res.json(result);
     } catch (err) {
@@ -240,7 +249,7 @@ async function createApp() {
     try {
       const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
       const category = typeof req.query.category === 'string' ? req.query.category.slice(0, 40) : 'all';
-      const limit = parseBoundedInt(req.query.limit, 24, 1, 100);
+      const limit = parseBoundedInt(req.query.limit, 24, 1, 200);
       const offset = parseBoundedInt(req.query.offset, 0, 0, 100000);
       const result = await queryGeeDatasets(q, limit, offset, category);
       res.setHeader('Cache-Control', 'public, max-age=600, stale-while-revalidate=3600');
@@ -615,28 +624,134 @@ async function createApp() {
     }
   });
 
-  app.post('/api/gee/execute', async (req: Request, res: Response) => {
+  app.get('/api/maps/apple-token', async (req: Request, res: Response) => {
+    const force = req.query.refresh === '1' || req.query.refresh === 'true';
+    const payload = await getAppleMapsToken(force);
+    res.setHeader(
+      'Cache-Control',
+      payload.active ? 'public, max-age=300, stale-while-revalidate=300' : 'no-store'
+    );
+    res.json(payload);
+  });
+
+  app.get('/api/gee/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getGeeCloudServerStatus());
+  });
+
+  app.post('/api/gee/verify', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const script = typeof body.script === 'string' ? body.script.trim().slice(0, 12000) : '';
+    const rawProject =
+      typeof body.projectId === 'string'
+        ? body.projectId
+        : typeof req.headers['x-gee-project'] === 'string'
+        ? req.headers['x-gee-project']
+        : '';
+    const projectId = validateGcpProjectId(rawProject);
+
+    const serverStatus = getGeeCloudServerStatus();
+    if (!bearerToken && !serverStatus.serverConfigured) {
+      res.status(401).json({
+        detail:
+          'Connectez votre compte Google avec autorisation Earth Engine (ou configurez GEE_SERVICE_ACCOUNT_JSON côté serveur).',
+      });
+      return;
+    }
+    if (rawProject && !projectId) {
+      res.status(400).json({
+        detail:
+          'Identifiant de projet GCP invalide (6 à 30 caractères minuscules, chiffres ou tirets, ex. ee-mon-projet).',
+      });
+      return;
+    }
+
+    try {
+      const verified = await verifyGeeCloudConnection({
+        bearerToken,
+        projectId: projectId ?? serverStatus.defaultProjectId,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(verified);
+    } catch (err) {
+      const errCode = (err as { statusCode?: number }).statusCode;
+      const status =
+        errCode === 400 || errCode === 401 || errCode === 403 || errCode === 504
+          ? errCode
+          : resolveApiErrorStatus(err);
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(status).json({ detail: msg });
+    }
+  });
+
+  app.post('/api/gee/execute', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawScript = typeof body.script === 'string' ? body.script.trim().slice(0, 24_000) : '';
+    const datasetId = typeof body.datasetId === 'string' ? body.datasetId.trim().slice(0, 220) : '';
+    const datasetType = typeof body.datasetType === 'string' ? body.datasetType.trim().slice(0, 40) : '';
+    const datasetTitle = typeof body.datasetTitle === 'string' ? body.datasetTitle.trim().slice(0, 140) : '';
+    const rawProject =
+      typeof body.projectId === 'string'
+        ? body.projectId
+        : typeof req.headers['x-gee-project'] === 'string'
+        ? req.headers['x-gee-project']
+        : '';
+    const projectId = validateGcpProjectId(rawProject);
     const lat = parseCoord(body.latitude ?? 31.63, -90, 90);
     const lon = parseCoord(body.longitude ?? -7.99, -180, 180);
 
-    if (!script) {
-      res.status(400).json({ detail: 'Le script GEE à exécuter est vide.' });
-      return;
-    }
     if (lat === null || lon === null) {
       res.status(400).json({ detail: 'Coordonnées latitude/longitude invalides.' });
       return;
     }
 
+    const serverStatus = getGeeCloudServerStatus();
+    const useGeeCloud = Boolean(bearerToken || serverStatus.serverConfigured);
+
+    const script =
+      rawScript ||
+      (datasetId
+        ? buildAutoDatasetGeeScript({
+            datasetId,
+            datasetType,
+            title: datasetTitle || datasetId,
+            lat,
+            lon,
+          })
+        : '');
+
+    if (!script) {
+      res.status(400).json({ detail: 'Le script GEE à exécuter est vide.' });
+      return;
+    }
+
     try {
-      const result = await executeGeeScript({ script, lat, lon });
-      res.json(result);
+      if (useGeeCloud) {
+        const result = await executeRealGeeCloudScript({
+          script,
+          lat,
+          lon,
+          bearerToken,
+          projectId: projectId ?? serverStatus.defaultProjectId,
+          datasetId: datasetId || undefined,
+        });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(result);
+        return;
+      }
+
+      const fallbackResult = await executeGeeScript({ script, lat, lon });
+      res.json({
+        ...fallbackResult,
+        engine_mode: 'open_cloud_fallback',
+      });
     } catch (err) {
       const errCode = (err as { statusCode?: number }).statusCode;
       const status =
-        errCode === 400 || errCode === 404 || errCode === 422
+        errCode === 400 || errCode === 401 || errCode === 403 || errCode === 404 || errCode === 422 || errCode === 504
           ? errCode
           : resolveApiErrorStatus(err);
       const msg = err instanceof Error ? err.message : String(err);

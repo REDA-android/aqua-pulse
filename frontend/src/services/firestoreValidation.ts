@@ -130,7 +130,7 @@ export function sanitizeCuratedItemPayload(
     ownerId: sanitizeId(ownerId, 'user'),
     kind: VALID_CURATED_KINDS.has(input.kind) ? input.kind : 'dataset',
     title: truncateNonEmpty(input.title, 220, 'Élément scientifique'),
-    source: truncateNonEmpty(input.source, 60, 'AQUA-PULSE'),
+    source: truncateNonEmpty(input.source, 60, 'TERRA-PULSE'),
   };
   if (typeof input.summary === 'string' && input.summary.trim().length > 0) {
     payload.summary = input.summary.trim().slice(0, 1000);

@@ -21,6 +21,7 @@ import { persistChatTurn } from '../../services/firebase';
 import { GemmaBriefView } from '../GemmaBriefView';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { normalizeUnavailableLabel } from '../../utils/mobileFormatting';
+import { APP_BRAND } from '../../config/brand';
 
 interface Props {
   analysis: AnalysisResponse | null;
@@ -475,20 +476,19 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
       const place = locationContext.placeName || 'cette zone';
       return [
         {
-          label: 'Sécheresse locale',
-          prompt: `Quelles sont les dernières actualités hydrologiques et niveaux de sécheresse autour de ${place} ?`,
+          label: 'Végétation & sols',
+          subtitle: 'Couvert végétal, texture et humidité',
+          prompt: `Analyse l'état de la végétation, des sols et de l'occupation du terrain autour de ${place}.`,
         },
         {
-          label: 'Barrages proches',
-          prompt: `Quels sont les principaux barrages, lacs, rivières ou stations hydrauliques à proximité de ${place} ?`,
+          label: 'Bilan hydrique & climat',
+          subtitle: 'Pluie récente et tendances 7 jours',
+          prompt: `Résume la situation climatique, les précipitations récentes et le bilan hydrique de ${place}.`,
         },
         {
-          label: 'Plan irrigation 7j',
-          prompt: `Propose un plan concret de gestion et d'irrigation sur 7 jours adapté au bilan hydrique actuel de ${place}.`,
-        },
-        {
-          label: 'Stress des sols',
-          prompt: `Résume l'état hydrique des sols et les priorités terrain pour ${place}.`,
+          label: 'Risques & biodiversité',
+          subtitle: 'Activité naturelle et espèces locales',
+          prompt: `Quels sont les principaux enjeux environnementaux, risques naturels et espèces observées près de ${place} ?`,
         },
       ];
     }, [locationContext.placeName]);
@@ -513,7 +513,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
           ? 'Connexion audio temps réel en cours'
           : voiceStatus === 'live'
           ? modelSpeaking
-            ? 'L’assistant hydrologique répond'
+            ? `L’assistant ${APP_BRAND.name} répond`
             : micMuted
             ? 'Appuyez sur Muet pour réactiver la voix'
             : 'Parlez naturellement sur la zone analysée'
@@ -546,7 +546,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                 Mode Live Vocal
               </span>
               <p className="text-xs text-slate-300 truncate mt-0.5">
-                {locationContext.placeName || 'AQUA-PULSE · Audio temps réel'}
+                {locationContext.placeName || APP_BRAND.voiceFallbackLabel}
               </p>
             </div>
             <span
@@ -745,35 +745,38 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               aria-live="polite"
             >
               {messages.length === 0 ? (
-                <div className="h-full flex flex-col justify-between gap-4 py-1">
-                  {/* Short Compact Intro Block */}
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] px-3.5 py-3 space-y-1">
-                    <p className="text-[13px] font-bold text-white">Copilote hydrologique</p>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      Interrogez les données terrain{locationContext.placeName ? ` de ${locationContext.placeName}` : ''} ou démarrez le mode vocal.
+                <div className="min-h-full flex flex-col justify-center gap-5 py-3">
+                  {/* Centered Compact Welcome Block */}
+                  <div className="text-center space-y-2 px-2">
+                    <div className="w-11 h-11 rounded-2xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center mx-auto text-sky-300">
+                      <MorphIcon icon={Sparkles} size={20} strokeWidth={1.8} reducedMotion="user" />
+                    </div>
+                    <h2 className="text-[15px] font-bold text-white">
+                      Copilote {APP_BRAND.name}
+                    </h2>
+                    <p className="text-xs text-slate-400 leading-relaxed max-w-[280px] mx-auto">
+                      Interrogez les données satellitaires et terrain
+                      {locationContext.placeName ? ` de ${locationContext.placeName}` : ''} par écrit ou à la voix.
                     </p>
                   </div>
 
-                  {/* Compact Horizontally Scrollable Suggestion Chips pinned near thumb zone */}
-                  <div className="space-y-2 mt-auto">
-                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 px-0.5 block">
-                      Suggestions rapides
-                    </span>
-                    <div
-                      className="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar pb-1"
-                      data-testid="mobile-chat-suggestions"
-                    >
-                      {quickPrompts.map((qp) => (
-                        <button
-                          key={qp.label}
-                          type="button"
-                          onClick={() => handleSendMessage(qp.prompt)}
-                          className="min-h-[38px] px-3 rounded-full bg-white/[0.05] active:bg-sky-400/20 border border-white/[0.1] text-xs font-medium text-sky-200 whitespace-nowrap shrink-0 phi-transition"
-                        >
+                  {/* Stacked Touch-Friendly Starter Prompts (zero horizontal clipping) */}
+                  <div className="space-y-2" data-testid="mobile-chat-suggestions">
+                    {quickPrompts.map((qp) => (
+                      <button
+                        key={qp.label}
+                        type="button"
+                        onClick={() => handleSendMessage(qp.prompt)}
+                        className="w-full min-h-[54px] text-left px-3.5 py-2.5 rounded-2xl spatial-card active:bg-sky-400/15 active:border-sky-400/40 phi-transition"
+                      >
+                        <span className="text-[12.5px] font-semibold text-sky-200 block">
                           {qp.label}
-                        </button>
-                      ))}
-                    </div>
+                        </span>
+                        <span className="text-[11px] text-slate-400 block mt-0.5">
+                          {qp.subtitle}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               ) : (

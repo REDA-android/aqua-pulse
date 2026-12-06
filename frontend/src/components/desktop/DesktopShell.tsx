@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide';
 import { AnalysisResponse, BasemapId, StudioTab } from '../../types';
+import { APP_BRAND } from '../../config/brand';
 import { LiquidGlassSurface } from '../LiquidGlassSurface';
 
 interface Props {
@@ -128,7 +129,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
             </div>
             <div className="leading-tight">
               <h1 className="text-xs font-extrabold tracking-tight text-white whitespace-nowrap">
-                AQUA-PULSE
+                {APP_BRAND.name}
               </h1>
               <p className="text-[9.5px] font-mono text-slate-300/80 whitespace-nowrap">
                 Sentinel-2 · NASA · GEE
@@ -334,7 +335,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
 
         {/* 3. FLOATING RIGHT STUDIO DOCK (Glisse Liquid Glass + iOS 26 TabBar) */}
         <aside
-          aria-label="Panneau Studio AQUA-PULSE"
+          aria-label={`Panneau Studio ${APP_BRAND.name}`}
           aria-hidden={!dockOpen}
           data-dock-open={dockOpen ? 'true' : 'false'}
           className={`fixed z-30 phi-panel-transition top-[68px] right-3 w-phi-dock xl:w-[432px] ${
@@ -389,7 +390,11 @@ export const DesktopShell: React.FC<Props> = React.memo(
 
             <main
               role="main"
-              className="flex-1 overflow-y-auto overflow-x-hidden rounded-b-[22px] scroller p-phi-3 space-y-phi-3 safe-pb"
+              className={
+                activeTab === 'assistant'
+                  ? 'flex-1 min-h-0 flex flex-col overflow-hidden rounded-b-[22px] p-phi-3 safe-pb'
+                  : 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-b-[22px] scroller p-phi-3 space-y-phi-3 safe-pb'
+              }
             >
               {dockOpen ? studioContent : null}
             </main>

@@ -22,6 +22,7 @@ import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
 import { persistChatTurn } from '../services/firebase';
 import { GemmaBriefView } from './GemmaBriefView';
 import { ChatMarkdown } from './ChatMarkdown';
+import { APP_BRAND } from '../config/brand';
 
 interface Props {
   analysis: AnalysisResponse | null;
@@ -224,7 +225,7 @@ export const AssistantView: React.FC<Props> = React.memo(
             });
           }
         } catch (err: any) {
-          setChatError(err?.message || "Erreur lors de l'appel à l'assistant Gemini.");
+          setChatError(err?.message || "Erreur lors de l'appel à l'assistant.");
         } finally {
           setSending(false);
         }
@@ -465,34 +466,34 @@ export const AssistantView: React.FC<Props> = React.memo(
       const place = locationContext.placeName || 'cette zone';
       return [
         {
-          label: 'Actualité sécheresse',
-          prompt: `Quelles sont les dernières actualités hydrologiques et niveaux de sécheresse autour de ${place} ?`,
+          label: 'Végétation & sols',
+          prompt: `Analyse l'état de la végétation, des sols et de l'occupation du terrain autour de ${place}.`,
         },
         {
-          label: 'Barrages & cours d’eau',
-          prompt: `Quels sont les principaux barrages, lacs, rivières ou stations hydrauliques à proximité de ${place} ?`,
+          label: 'Bilan hydrique & climat',
+          prompt: `Résume la situation climatique, les précipitations récentes et le bilan hydrique de ${place}.`,
         },
         {
-          label: 'Plan irrigation 7 jours',
-          prompt: `Propose un plan concret de gestion et d'irrigation sur 7 jours adapté au bilan hydrique actuel de ${place}.`,
+          label: 'Risques & biodiversité',
+          prompt: `Quels sont les principaux enjeux environnementaux, risques naturels et espèces observées près de ${place} ?`,
         },
       ];
     }, [locationContext.placeName]);
 
     return (
-      <section aria-label="Assistant IA Gemini et Voix Live" className="flex flex-col h-full min-h-0 gap-phi-2 sm:gap-phi-3">
+      <section aria-label="Assistant IA et Voix Live" className="flex flex-col flex-1 h-full min-h-0 gap-2.5">
         {/* Top Sub-Mode Switcher: Chat + Voice Live | Brief */}
         <div
           role="tablist"
-          aria-label="Modes de l'Assistant Gemini"
-          className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.07] shrink-0"
+          aria-label="Modes de l'Assistant"
+          className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.08] shrink-0"
         >
           <button
             type="button"
             role="tab"
             onClick={() => setSubMode('chat')}
             aria-selected={subMode === 'chat'}
-            className={`h-phi-control rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition px-2 min-w-0 ${
               subMode === 'chat'
                 ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
                 : 'text-slate-400 hover:text-slate-200'
@@ -506,34 +507,36 @@ export const AssistantView: React.FC<Props> = React.memo(
             role="tab"
             onClick={() => setSubMode('brief')}
             aria-selected={subMode === 'brief'}
-            aria-label="Brief Gemma 3"
-            title="Brief Gemma 3"
-            className={`h-phi-control rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
+            aria-label="Briefing terrain"
+            title="Briefing terrain"
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition px-2 min-w-0 ${
               subMode === 'brief'
-                ? 'bg-cyan-400/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
-            <span className="truncate">Brief</span>
+            <span className="truncate">Briefing</span>
           </button>
         </div>
 
         {subMode === 'brief' ? (
-          <GemmaBriefView
-            data={analysis}
-            onReanalyze={onReanalyzeBrief}
-            isLoading={briefLoading}
-          />
+          <div className="flex-1 min-h-0 overflow-y-auto scroller pr-0.5">
+            <GemmaBriefView
+              data={analysis}
+              onReanalyze={onReanalyzeBrief}
+              isLoading={briefLoading}
+            />
+          </div>
         ) : (
           <>
-            {/* Unified Engine Inline Bar when conversation is active (replaces the 4 separate mode buttons) */}
+            {/* Inline Bar when conversation is active */}
             {messages.length > 0 && (
               <div className="flex items-center justify-between gap-2 px-1 shrink-0">
                 <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-sky-300/90 truncate">
                   <MorphIcon icon={Sparkles} size={11} reducedMotion="user" />
                   <span className="truncate">
-                    Assistant unifié · Analyse, Search &amp; Maps
+                    Copilote terrain · Recherche &amp; Cartographie
                     {locationContext.placeName ? ` · ${locationContext.placeName}` : ''}
                   </span>
                 </span>
@@ -549,31 +552,33 @@ export const AssistantView: React.FC<Props> = React.memo(
               </div>
             )}
 
-            {/* Scrollable Multi-Turn Conversation Thread */}
+            {/* Scrollable Multi-Turn Conversation Thread — stretches to fill Dock height */}
             <div
               ref={threadContainerRef}
-              className="spatial-card rounded-2xl p-3 flex-1 min-h-[200px] sm:min-h-[280px] max-h-[440px] overflow-y-auto scroller space-y-3"
+              className="spatial-card rounded-2xl p-3.5 flex-1 min-h-0 overflow-y-auto scroller flex flex-col gap-3"
               aria-live="polite"
             >
               {messages.length === 0 && !voiceOpen ? (
-                <div className="space-y-3 py-2">
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold text-white">Copilote Hydrologique Gemini</p>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Posez vos questions par écrit ou lancez la voix en direct avec l&apos;icône Voix Live
+                <div className="my-auto space-y-4 py-2">
+                  <div className="space-y-1.5">
+                    <p className="text-[13.5px] font-bold text-white">
+                      Copilote {APP_BRAND.name}
+                    </p>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Interrogez les données satellitaires, climatiques et terrain par écrit ou en voix directe
                       {locationContext.placeName ? ` pour ${locationContext.placeName}` : ''}.
                     </p>
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     {quickPrompts.map((qp) => (
                       <button
                         key={qp.label}
                         type="button"
                         onClick={() => handleSendMessage(qp.prompt)}
-                        className="w-full text-left px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-sky-400/15 border border-white/[0.08] hover:border-sky-400/35 text-[11px] text-slate-200 transition-colors"
+                        className="w-full text-left px-3 py-2.5 rounded-xl bg-white/[0.03] hover:bg-sky-400/12 border border-white/[0.08] hover:border-sky-400/35 text-xs text-slate-200 transition-colors"
                       >
                         <span className="font-semibold text-sky-300 block">{qp.label}</span>
-                        <span className="text-slate-400 line-clamp-1">{qp.prompt}</span>
+                        <span className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">{qp.prompt}</span>
                       </button>
                     ))}
                   </div>
@@ -672,7 +677,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                         )}
                       </div>
                       <div className="min-w-0">
-                        <h3 className="text-xs font-bold text-white truncate">Voix Live Gemini</h3>
+                        <h3 className="text-xs font-bold text-white truncate">Voix Live</h3>
                         <p className="text-[10.5px] text-slate-400 truncate">
                           {voiceStatus === 'live'
                             ? modelSpeaking
@@ -681,7 +686,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                               ? 'Microphone en sourdine'
                               : 'Écoute active · Parlez naturellement'
                             : voiceStatus === 'connecting'
-                            ? 'Connexion au flux audio Gemini Live...'
+                            ? 'Connexion au flux audio en direct...'
                             : 'Audio bidirectionnel temps réel'}
                         </p>
                       </div>
@@ -718,7 +723,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                           }`}
                         >
                           <span className="font-semibold uppercase text-[9.5px] tracking-wider opacity-75 mr-1.5">
-                            {item.speaker === 'user' ? 'Vous' : 'AQUA-PULSE'}
+                            {item.speaker === 'user' ? 'Vous' : APP_BRAND.name}
                           </span>
                           <span>{item.text}</span>
                         </div>
@@ -783,22 +788,22 @@ export const AssistantView: React.FC<Props> = React.memo(
               </p>
             )}
 
-            {/* Chat Input Composer with Merged Circular Voice Live Icon */}
+            {/* Chat Input Composer pinned cleanly at bottom */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSendMessage();
               }}
-              className="flex items-center gap-2"
+              className="flex items-center gap-2 shrink-0"
             >
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Poser une question hydrologique..."
-                aria-label="Message pour l'assistant Gemini"
+                placeholder="Poser une question sur cette zone..."
+                aria-label="Message pour l'assistant"
                 disabled={sending}
-                className="flex-1 h-10 px-3.5 rounded-full bg-[#050811]/90 border border-white/10 focus:border-sky-400/50 focus:outline-none text-xs text-white placeholder-slate-400"
+                className="flex-1 h-10 px-3.5 rounded-full bg-[#050811]/90 border border-white/12 focus:border-sky-400/50 focus:outline-none text-xs text-white placeholder-slate-400"
               />
               {input.trim() ? (
                 <button
