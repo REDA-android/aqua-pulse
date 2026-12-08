@@ -2,6 +2,8 @@ import { TtlCache } from './cache.ts';
 
 const NASA_POWER_URL = 'https://power.larc.nasa.gov/api/temporal/daily/point';
 const nasaCache = new TtlCache<NasaPowerData>(15 * 60 * 1000, 150);
+const nasaStaleCache = new TtlCache<NasaPowerData>(24 * 60 * 60 * 1000, 300);
+const RETRYABLE_NASA_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 export interface NasaPoint {
   date: string;
@@ -58,7 +60,22 @@ function clean(val: unknown): number | null {
 
 export async function fetchNasaPowerAgro(lat: number, lon: number, days = 30): Promise<NasaPowerData> {
   const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)},${days}`;
-  return nasaCache.getOrCompute(cacheKey, () => fetchNasaPowerAgroUncached(lat, lon, days));
+  try {
+    const fresh = await nasaCache.getOrCompute(cacheKey, () =>
+      fetchNasaPowerAgroUncached(lat, lon, days)
+    );
+    nasaStaleCache.set(cacheKey, fresh);
+    return fresh;
+  } catch (err) {
+    const stale = nasaStaleCache.get(cacheKey);
+    if (stale) {
+      return {
+        ...stale,
+        source: `${stale.source} (Cache)`,
+      };
+    }
+    throw err;
+  }
 }
 
 async function fetchNasaPowerAgroUncached(lat: number, lon: number, days = 30): Promise<NasaPowerData> {
@@ -75,11 +92,41 @@ async function fetchNasaPowerAgroUncached(lat: number, lon: number, days = 30): 
     format: 'JSON',
   });
 
-  const resp = await fetch(`${NASA_POWER_URL}?${params.toString()}`, {
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!resp.ok) {
-    throw new Error(`NASA POWER HTTP ${resp.status}`);
+  const url = `${NASA_POWER_URL}?${params.toString()}`;
+  let resp: Response | null = null;
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      resp = await fetch(url, { signal: AbortSignal.timeout(18000) });
+      if (resp.ok) break;
+      if (RETRYABLE_NASA_STATUSES.has(resp.status) && attempt < 2) {
+        const retryAfterSec = Number(resp.headers.get('retry-after'));
+        const delayMs =
+          Number.isFinite(retryAfterSec) && retryAfterSec > 0
+            ? Math.min(2500, retryAfterSec * 1000)
+            : 450 * 2 ** attempt + Math.round(Math.random() * 150);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      const err = new Error(`NASA POWER HTTP ${resp.status}`) as Error & { statusCode?: number };
+      if (resp.status === 429) err.statusCode = 429;
+      throw err;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if ((err as { statusCode?: number }).statusCode === 429) {
+        throw err;
+      }
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
+        continue;
+      }
+      throw lastError;
+    }
+  }
+
+  if (!resp || !resp.ok) {
+    throw lastError ?? new Error('NASA POWER indisponible');
   }
 
   const payload = (await resp.json()) as {

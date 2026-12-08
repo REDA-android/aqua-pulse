@@ -1,12 +1,14 @@
 import React, { useMemo } from 'react';
 import { MorphIcon } from 'morphicons/react';
-import { Sparkles, RefreshCw, Loader2, CheckCircle2 } from 'lucide';
+import { Sparkles, RefreshCw, Loader2, CheckCircle2, AlertTriangle } from 'lucide';
 import { AnalysisResponse } from '../types';
 import { ChatMarkdown } from './ChatMarkdown';
 import { parseBriefSections, sanitizeBriefProse } from '../utils/mobileFormatting';
 
 interface Props {
   data: AnalysisResponse | null;
+  analysisError?: string | null;
+  onRetryAnalysis?: () => void;
   onReanalyze: () => void;
   isLoading: boolean;
   isPhone?: boolean;
@@ -20,6 +22,8 @@ const SECTION_ACCENTS = [
 
 export const GemmaBriefView: React.FC<Props> = React.memo(({
   data,
+  analysisError = null,
+  onRetryAnalysis,
   onReanalyze,
   isLoading,
   isPhone = false,
@@ -32,6 +36,30 @@ export const GemmaBriefView: React.FC<Props> = React.memo(({
   if (!data) {
     return (
       <section aria-labelledby="gemma-heading" className="space-y-3.5">
+        {analysisError && (
+          <div
+            role="alert"
+            className="spatial-card rounded-2xl p-4 border border-rose-400/40 bg-rose-950/35 space-y-2.5"
+          >
+            <div className="flex items-start gap-2">
+              <MorphIcon icon={AlertTriangle} size={15} className="text-rose-300 shrink-0 mt-0.5" reducedMotion="user" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-xs font-bold text-rose-100">Briefing indisponible</p>
+                <p className="text-[11px] text-rose-200/90 leading-snug break-words">{analysisError}</p>
+              </div>
+            </div>
+            {onRetryAnalysis && (
+              <button
+                type="button"
+                onClick={onRetryAnalysis}
+                className="w-full h-9 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/45 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5"
+              >
+                <MorphIcon icon={RefreshCw} size={13} reducedMotion="user" />
+                <span>Réessayer</span>
+              </button>
+            )}
+          </div>
+        )}
         <div className="spatial-card rounded-2xl p-5 text-center space-y-2.5">
           <div className="w-11 h-11 rounded-2xl bg-emerald-500/12 border border-emerald-400/25 flex items-center justify-center mx-auto text-emerald-300">
             <MorphIcon icon={Sparkles} size={20} strokeWidth={1.8} reducedMotion="user" />
@@ -46,6 +74,8 @@ export const GemmaBriefView: React.FC<Props> = React.memo(({
       </section>
     );
   }
+
+  const wxUnavailable = Boolean(data.weathernext.degraded && data.weathernext.series.length === 0);
 
   // Mobile-only structured Brief layout: key figures strip + distinct 1, 2, 3 cards
   if (isPhone) {
@@ -94,14 +124,20 @@ export const GemmaBriefView: React.FC<Props> = React.memo(({
             </div>
             <div className="rounded-xl bg-[#050811]/80 border border-white/[0.07] px-2.5 py-2">
               <span className="text-[10px] text-slate-400 block">Bilan 7j</span>
-              <span
-                className={`text-sm font-bold font-mono tabular-nums ${
-                  net7d < -10 ? 'text-rose-300' : net7d < 0 ? 'text-amber-300' : 'text-emerald-300'
-                }`}
-              >
-                {net7d > 0 ? '+' : ''}
-                {net7d} mm
-              </span>
+              {wxUnavailable ? (
+                <span className="inline-flex items-center mt-0.5 px-1.5 py-0.5 rounded bg-white/[0.07] border border-white/10 text-[10.5px] font-mono text-slate-300">
+                  N/A
+                </span>
+              ) : (
+                <span
+                  className={`text-sm font-bold font-mono tabular-nums ${
+                    net7d < -10 ? 'text-rose-300' : net7d < 0 ? 'text-amber-300' : 'text-emerald-300'
+                  }`}
+                >
+                  {net7d > 0 ? '+' : ''}
+                  {net7d} mm
+                </span>
+              )}
             </div>
             <div className="rounded-xl bg-[#050811]/80 border border-white/[0.07] px-2.5 py-2">
               <span className="text-[10px] text-slate-400 block">Sol racinaire</span>
@@ -204,6 +240,20 @@ export const GemmaBriefView: React.FC<Props> = React.memo(({
             </button>
           </div>
         </div>
+        {wxUnavailable && (
+          <div className="rounded-xl px-3 py-2 bg-amber-500/10 border border-amber-400/25 text-[11px] text-amber-100 flex items-center justify-between gap-2">
+            <span>{data.weathernext.warning || 'Prévisions météo Open-Meteo indisponibles (HTTP 429).'}</span>
+            {onRetryAnalysis && (
+              <button
+                type="button"
+                onClick={onRetryAnalysis}
+                className="h-6 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[10px] font-semibold shrink-0"
+              >
+                Réessayer
+              </button>
+            )}
+          </div>
+        )}
         <div className="text-xs text-slate-200 leading-relaxed">
           <ChatMarkdown content={data.gemma_advisor.brief} />
         </div>

@@ -13,7 +13,6 @@ import {
 } from '../types';
 import {
   auth,
-  cacheGeeCredentialFromResult,
   deleteCuratedItemDoc,
   deleteSavedAnalysis,
   deleteWatchedZoneDoc,
@@ -158,8 +157,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const result = await signInWithPopup(auth, googleProvider);
-      cacheGeeCredentialFromResult(result);
+      await signInWithPopup(auth, googleProvider);
     } catch (err: any) {
       if (err?.code !== 'auth/popup-closed-by-user') {
         setAuthError(err?.message || 'Connexion Google interrompue.');

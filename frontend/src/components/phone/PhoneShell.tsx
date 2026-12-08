@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Spinner, TabBar } from 'glisse';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { Button, Glass, Spinner, TabBar } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import {
   Activity,
@@ -24,10 +25,14 @@ import {
 } from 'lucide';
 import { AnalysisResponse, AoiDrawMode, AoiPolygon, BasemapId, StudioTab } from '../../types';
 import { SheetDetent } from '../../utils/viewportLayout';
+import { PHONE_BAR_SPRING, PhoneBarVisualMode } from '../../utils/mobileNavBehavior';
+import { usePhoneBarInteraction } from '../../hooks/usePhoneBarInteraction';
 import { APP_BRAND } from '../../config/brand';
+import { LiquidGlassSurface } from '../LiquidGlassSurface';
 import { PhoneBasemapSheet } from './PhoneBasemapSheet';
 
 interface Props {
+  viewportWidth: number;
   viewportHeight: number;
   gmpQuotaExceeded: boolean;
   basemap: BasemapId;
@@ -74,6 +79,9 @@ interface Props {
   activeAlertCount?: number;
   voiceFullscreenActive?: boolean;
   splashActive?: boolean;
+  isMapInteracting?: boolean;
+  onBarModeChange?: (mode: PhoneBarVisualMode) => void;
+  ecoButton?: React.ReactNode;
 }
 
 const TAB_TITLES: Record<StudioTab, string> = {
@@ -101,6 +109,8 @@ function scoreBadgeTone(level?: AnalysisResponse['risk']['level']): string {
  */
 export const PhoneShell: React.FC<Props> = React.memo(
   ({
+    viewportWidth,
+    viewportHeight,
     gmpQuotaExceeded,
     basemap,
     onChangeBasemap,
@@ -143,12 +153,43 @@ export const PhoneShell: React.FC<Props> = React.memo(
     assistantScreen,
     voiceFullscreenActive = false,
     splashActive = false,
+    isMapInteracting = false,
+    onBarModeChange,
+    ecoButton,
   }) => {
     const [mapSheetExpanded, setMapSheetExpanded] = useState(false);
     const searchInputRef = useRef<HTMLInputElement>(null);
     const geoJsonInputRef = useRef<HTMLInputElement>(null);
 
     const isMapView = sheetDetent === 'compact';
+
+    const {
+      barMode,
+      navMetrics,
+      barMotionTarget,
+      fabMotionTarget,
+      showCompactPill,
+      setUserMinimized,
+      expandBar,
+      studioMainRef,
+      handleStudioScroll,
+      handleNavPointerDown,
+      handleNavPointerMove,
+      handleNavPointerUp,
+      handleNavClickCapture,
+    } = usePhoneBarInteraction({
+      viewportWidth,
+      viewportHeight,
+      isMapView,
+      activeTab,
+      voiceFullscreenActive,
+      splashActive,
+      basemapPickerOpen,
+      mapSheetExpanded,
+      aoiDrawModeActive: aoiDrawMode !== 'none',
+      isMapInteracting,
+      onBarModeChange,
+    });
 
     // Auto-collapse the map bottom sheet when user begins drawing an AOI polygon/rectangle
     useEffect(() => {
@@ -186,6 +227,16 @@ export const PhoneShell: React.FC<Props> = React.memo(
       ? null
       : activeTab;
 
+    const compactNavIcon = useMemo(() => {
+      if (isMapView) return Map;
+      if (activeTab === 'telemetry') return Activity;
+      if (activeTab === 'satellite') return Satellite;
+      if (activeTab === 'catalog') return Database;
+      if (activeTab === 'monitoring') return Layers;
+      if (activeTab === 'assistant') return MessageSquare;
+      return Map;
+    }, [isMapView, activeTab]);
+
     const phoneTabItems = useMemo(
       () => [
         {
@@ -218,7 +269,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
     );
 
     return (
-      <>
+      <MotionConfig reducedMotion="user">
         <input
           ref={geoJsonInputRef}
           type="file"
@@ -228,7 +279,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
           aria-hidden="true"
         />
 
-        {/* 1. VUE CARTE — MINIMAL UNOBSTRUCTED TOP EDGE (Brand + "Calques & 3D" + Auth) */}
+        {/* 1. VUE CARTE — UNIFIED LIQUID GLASS TOP EDGE (Brand Capsule + Grouped Action Dock) */}
         {isMapView && !voiceFullscreenActive && !splashActive && (
           <header
             role="banner"
@@ -236,15 +287,25 @@ export const PhoneShell: React.FC<Props> = React.memo(
               gmpQuotaExceeded ? 'top-12' : 'top-3'
             }`}
           >
-            {/* Compact Brand Pill */}
-            <div className="pointer-events-auto h-11 px-3.5 rounded-2xl bg-[#070c18]/85 backdrop-blur-xl border border-white/15 shadow-lg flex items-center min-w-0">
-              <span className="text-xs font-bold tracking-tight text-white whitespace-nowrap">
+            {/* Left Brand Capsule: Unified Glisse Liquid Glass matching bottom TabBar */}
+            <Glass className="aq-phone-top-brand pointer-events-auto h-11 px-3.5 rounded-full inline-flex items-center gap-2 min-w-0">
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 transition-colors duration-300 ${
+                  isLoading
+                    ? 'bg-sky-400 animate-pulse shadow-[0_0_8px_rgba(56,189,248,0.9)]'
+                    : analysis
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
+                    : 'bg-sky-400/90 shadow-[0_0_6px_rgba(56,189,248,0.55)]'
+                }`}
+              />
+              <span className="text-[11.5px] font-extrabold tracking-[0.04em] text-white/95 whitespace-nowrap truncate drop-shadow-[0_1px_2px_rgba(2,6,18,0.5)]">
                 {APP_BRAND.name}
               </span>
-            </div>
+            </Glass>
 
-            {/* Right Actions: Single Compact "Calques & 3D" Button + Auth */}
-            <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+            {/* Right Grouped Control Dock: Calques & 3D + Éco + Auth on one continuous Liquid Glass pill */}
+            <Glass className="aq-phone-top-dock pointer-events-auto h-11 p-1 rounded-full inline-flex items-center gap-0.5 shrink-0">
               <Button
                 type="button"
                 variant={viewMode === '3d' ? 'filled' : 'glass'}
@@ -255,22 +316,40 @@ export const PhoneShell: React.FC<Props> = React.memo(
                 aria-expanded={basemapPickerOpen}
                 aria-label="Ouvrir Calques et 3D"
                 data-testid="phone-layers-3d-btn"
-                icon={<MorphIcon icon={Layers} size={15} className="text-sky-400" reducedMotion="user" />}
-                className="aq-glisse-btn !h-11 shrink-0"
+                icon={
+                  <MorphIcon
+                    icon={Layers}
+                    size={15}
+                    className={viewMode === '3d' ? 'text-white' : 'text-sky-400'}
+                    reducedMotion="user"
+                  />
+                }
+                className="aq-glisse-btn shrink-0"
               >
                 {viewMode === '3d' ? '3D' : undefined}
               </Button>
 
+              {ecoButton}
               {authButton}
-            </div>
+            </Glass>
           </header>
         )}
 
-        {/* 2. VUE CARTE — SINGLE FLOATING LIQUID GLASS ACTION BUTTON (expands into Search / AOI / Summary sheet on tap) */}
+        {/* 2. VUE CARTE — LIQUID GLASS CIRCULAR ACTION FAB (Explorer une zone / AOI / GPS) */}
         {isMapView && !voiceFullscreenActive && !splashActive && aoiDrawMode === 'none' && !mapSheetExpanded && (
-          <div
-            style={{ bottom: 'calc(90px + env(safe-area-inset-bottom))' }}
-            className="fixed right-3 z-30 pointer-events-auto"
+          <motion.div
+            initial={false}
+            animate={fabMotionTarget}
+            transition={{
+              scale: PHONE_BAR_SPRING,
+              y: PHONE_BAR_SPRING,
+              opacity: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
+            }}
+            style={{
+              bottom: `calc(${navMetrics.overlayBottomPx}px + env(safe-area-inset-bottom))`,
+              transformOrigin: '100% 100%',
+            }}
+            className="fixed right-3 z-30 pointer-events-auto will-change-transform"
           >
             <Button
               type="button"
@@ -281,7 +360,12 @@ export const PhoneShell: React.FC<Props> = React.memo(
               aria-expanded={false}
               aria-label="Rechercher un lieu, outils AOI et résumé de la zone"
               data-testid="phone-map-action-btn"
-              style={{ width: '48px', height: '48px', padding: 0, borderRadius: '9999px' }}
+              style={{
+                width: `${navMetrics.fabSizePx}px`,
+                height: `${navMetrics.fabSizePx}px`,
+                padding: 0,
+                borderRadius: '9999px',
+              }}
               icon={
                 <MorphIcon
                   icon={isLoading ? Loader2 : Search}
@@ -290,9 +374,9 @@ export const PhoneShell: React.FC<Props> = React.memo(
                   reducedMotion="user"
                 />
               }
-              className="aq-glisse-btn !w-12 !h-12 !p-0 !rounded-full aspect-square shrink-0"
+              className="aq-glisse-btn !p-0 !rounded-full aspect-square shrink-0"
             />
-          </div>
+          </motion.div>
         )}
 
         {isMapView && !voiceFullscreenActive && !splashActive && aoiDrawMode === 'none' && mapSheetExpanded && (
@@ -303,12 +387,19 @@ export const PhoneShell: React.FC<Props> = React.memo(
               onClick={() => setMapSheetExpanded(false)}
               className="fixed inset-0 z-20 bg-black/30 backdrop-blur-[2px]"
             />
-            <section
+            <LiquidGlassSurface
+              cornerRadius={24}
+              bezelWidth={20}
+              tone="elevated"
+              overflowVisible
+              role="region"
               aria-label="Actions rapides et résumé de la carte"
               data-testid="phone-map-bottom-sheet"
               data-expanded="true"
-              style={{ bottom: 'calc(88px + env(safe-area-inset-bottom))' }}
-              className="fixed inset-x-2.5 z-30 rounded-[22px] bg-[#070c18]/95 backdrop-blur-xl border border-white/15 shadow-[0_-12px_36px_rgba(0,0,0,0.75)] phi-enter-up overflow-visible"
+              style={{
+                bottom: `calc(${navMetrics.overlayBottomPx}px + env(safe-area-inset-bottom))`,
+              }}
+              className="fixed inset-x-2.5 z-30 shadow-[0_-12px_36px_rgba(0,0,0,0.72)] phi-enter-up"
             >
               {/* Compact Sheet Header */}
               <div className="px-3 pt-1.5 pb-2">
@@ -556,7 +647,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
                   </div>
                 )}
               </div>
-            </section>
+            </LiquidGlassSurface>
           </>
         )}
 
@@ -632,7 +723,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
               style={{
                 paddingBottom: voiceFullscreenActive
                   ? '0px'
-                  : 'calc(92px + env(safe-area-inset-bottom))',
+                  : `calc(${navMetrics.overlayBottomPx + 8}px + env(safe-area-inset-bottom))`,
               }}
             >
               {assistantScreen}
@@ -640,8 +731,14 @@ export const PhoneShell: React.FC<Props> = React.memo(
           ) : (
             <div className="relative flex-1 min-h-0 flex flex-col">
               <main
+                ref={studioMainRef}
                 role="main"
-                style={{ paddingBottom: 'calc(114px + env(safe-area-inset-bottom))' }}
+                onScroll={handleStudioScroll}
+                style={{
+                  paddingBottom: `calc(${
+                    navMetrics.overlayBottomPx + 24
+                  }px + env(safe-area-inset-bottom))`,
+                }}
                 className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3 space-y-3"
               >
                 {studioContent}
@@ -649,37 +746,120 @@ export const PhoneShell: React.FC<Props> = React.memo(
               {!voiceFullscreenActive && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#050811] via-[#050811]/88 to-transparent"
+                  className={`pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#050811] via-[#050811]/75 to-transparent aq-phone-bar-transition ${
+                    barMode === 'expanded' ? 'opacity-100' : 'opacity-0'
+                  }`}
                 />
               )}
             </div>
           )}
         </section>
 
-        {/* 4. LIQUID GLASS MOBILE BOTTOM TAB BAR (Glisse iOS 26 sliding lens — hidden ONLY during fullscreen Live Voice or Splash) */}
+        {/* 4. LIQUID GLASS MOBILE BOTTOM TAB BAR (Morphs cleanly into X-style bottom-left circular button) */}
         {!voiceFullscreenActive && !splashActive && (
-          <nav
+          <motion.nav
             aria-label="Navigation principale téléphone"
+            aria-hidden={barMode === 'retracted'}
             data-testid="phone-bottom-nav"
-            style={{ bottom: 'calc(18px + env(safe-area-inset-bottom))' }}
-            className="fixed inset-x-0 z-40 px-2.5 pointer-events-none overflow-visible"
+            data-bar-mode={barMode}
+            initial={false}
+            animate={barMotionTarget}
+            transition={{
+              scale: PHONE_BAR_SPRING,
+              scaleY: PHONE_BAR_SPRING,
+              y: PHONE_BAR_SPRING,
+              opacity: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+            }}
+            onPointerDown={handleNavPointerDown}
+            onPointerMove={handleNavPointerMove}
+            onPointerUp={handleNavPointerUp}
+            onPointerCancel={handleNavPointerUp}
+            onClickCapture={handleNavClickCapture}
+            style={
+              {
+                bottom: `calc(${navMetrics.barBottomOffsetPx}px + env(safe-area-inset-bottom))`,
+                transformOrigin: '24px 50%',
+                touchAction: isMapView ? 'pan-x' : 'manipulation',
+                '--aq-tab-height': `${navMetrics.tabHeightPx}px`,
+                '--aq-tab-inset': `${navMetrics.tabInsetPx}px`,
+                '--aq-tab-font-size': navMetrics.isCompactPhone ? '9px' : '9.5px',
+                '--aq-tab-icon-size': navMetrics.isCompactPhone ? '15px' : '16px',
+              } as React.CSSProperties
+            }
+            className="fixed inset-x-0 z-40 px-3 overflow-visible pointer-events-none will-change-transform"
           >
-            <div className="pointer-events-auto aq-cqi-host overflow-visible">
-              <TabBar
-                className="aq-phone-tabbar"
-                items={phoneTabItems}
-                value={activePhoneNavValue}
-                onValueChange={(val) => {
-                  if (val === 'map') {
-                    onSelectMap();
-                  } else {
-                    onSelectStudioTab(val as StudioTab);
-                  }
-                }}
-                aria-label="Navigation principale téléphone"
-              />
-            </div>
-          </nav>
+            <AnimatePresence mode="popLayout" initial={false}>
+              {showCompactPill ? (
+                <motion.div
+                  key="phone-nav-compact-pill"
+                  initial={{ opacity: 0, scale: 0.68 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.68 }}
+                  transition={{
+                    scale: PHONE_BAR_SPRING,
+                    opacity: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+                  }}
+                  style={{ transformOrigin: '22px 50%' }}
+                  className="inline-flex pointer-events-auto"
+                >
+                  <Button
+                    type="button"
+                    variant="glass"
+                    size="lg"
+                    data-testid="phone-nav-compact-pill"
+                    onClick={expandBar}
+                    aria-label="Afficher la barre de navigation complète"
+                    style={{
+                      width: `${navMetrics.fabSizePx}px`,
+                      height: `${navMetrics.fabSizePx}px`,
+                      padding: 0,
+                      borderRadius: '9999px',
+                    }}
+                    icon={
+                      <MorphIcon
+                        icon={compactNavIcon}
+                        size={18}
+                        className="text-sky-400 shrink-0"
+                        reducedMotion="user"
+                      />
+                    }
+                    className="aq-glisse-btn !p-0 !rounded-full aspect-square shrink-0"
+                  />
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="phone-nav-full-bar"
+                  initial={{ opacity: 0, scaleX: 0.22, scaleY: 0.86 }}
+                  animate={{ opacity: 1, scaleX: 1, scaleY: 1 }}
+                  exit={{ opacity: 0, scaleX: 0.22, scaleY: 0.86 }}
+                  transition={{
+                    scaleX: PHONE_BAR_SPRING,
+                    scaleY: PHONE_BAR_SPRING,
+                    opacity: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+                  }}
+                  style={{ transformOrigin: '22px 50%' }}
+                  className={`relative w-full aq-cqi-host overflow-visible ${
+                    barMode === 'expanded' ? 'pointer-events-auto' : 'pointer-events-none'
+                  }`}
+                >
+                  <TabBar
+                    className="aq-phone-tabbar"
+                    items={phoneTabItems}
+                    value={activePhoneNavValue}
+                    onValueChange={(val) => {
+                      setUserMinimized(false);
+                      if (val === 'map') {
+                        onSelectMap();
+                      } else {
+                        onSelectStudioTab(val as StudioTab);
+                      }
+                    }}
+                    aria-label="Navigation principale téléphone"
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.nav>
         )}
 
         {/* 5. UNIFIED MOBILE "CALQUES & 3D" DRAWER */}
@@ -698,7 +878,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
           onRecenter={onRecenterMap}
           onClose={onCloseBasemapPicker}
         />
-      </>
+      </MotionConfig>
     );
   }
 );

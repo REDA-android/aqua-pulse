@@ -39,6 +39,7 @@ interface Props {
   headerMorphIcon: any;
   studioContent: React.ReactNode;
   activeAlertCount?: number;
+  ecoButton?: React.ReactNode;
 }
 
 /**
@@ -68,6 +69,7 @@ export const TabletShell: React.FC<Props> = React.memo(
     headerMorphIcon,
     studioContent,
     activeAlertCount = 0,
+    ecoButton,
   }) => {
     const split = computeLandscapeSplit(splitMode);
 
@@ -83,10 +85,9 @@ export const TabletShell: React.FC<Props> = React.memo(
         >
           <div className="relative flex-1 min-w-0 pointer-events-auto">
             <LiquidGlassSurface
-              cornerRadius={18}
-              bezelWidth={16}
-              displacementScale={26}
-              aberrationIntensity={1.6}
+              cornerRadius={22}
+              bezelWidth={18}
+              tone="clear"
               className="h-11"
               contentClassName="flex items-center"
             >
@@ -153,6 +154,7 @@ export const TabletShell: React.FC<Props> = React.memo(
           </div>
 
           <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+            {ecoButton}
             {authButton}
 
             {splitMode === 'map-only' && (

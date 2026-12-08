@@ -2,6 +2,8 @@ import { TtlCache } from './cache.ts';
 
 const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
 const weatherCache = new TtlCache<WeatherNextData>(10 * 60 * 1000, 150);
+const weatherStaleCache = new TtlCache<WeatherNextData>(24 * 60 * 60 * 1000, 300);
+const RETRYABLE_WEATHER_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 export type WeatherAlertSeverity = 'critical' | 'high' | 'moderate' | 'info';
 
@@ -44,6 +46,8 @@ export interface WeatherNextData {
   source: string;
   timezone: string;
   elevation_m: number | null;
+  degraded?: boolean;
+  warning?: string;
   current?: WeatherCurrent;
   alerts?: WeatherAlert[];
   summary: {
@@ -218,13 +222,52 @@ function roundTo(val: number, decimals: number): number {
   return Math.round(val * factor) / factor;
 }
 
+export function buildUnavailableWeatherFallback(reason: string): WeatherNextData {
+  return {
+    source: 'Open-Meteo / WeatherNext (Temporairement indisponible)',
+    timezone: 'UTC',
+    elevation_m: null,
+    degraded: true,
+    warning: reason,
+    alerts: [],
+    summary: {
+      total_precip_7d_mm: 0,
+      total_et0_7d_mm: 0,
+      net_water_balance_7d_mm: 0,
+      max_temp_7d_c: null,
+      max_wind_7d_kmh: null,
+      max_gust_7d_kmh: null,
+      mean_soil_moisture_top_m3: null,
+      mean_relative_humidity_pct: null,
+    },
+    series: [],
+  };
+}
+
 export async function fetchWeatherNextForecast(
   lat: number,
   lon: number,
   forecastDays = 7
 ): Promise<WeatherNextData> {
   const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)},${forecastDays}`;
-  return weatherCache.getOrCompute(cacheKey, () => fetchWeatherNextForecastUncached(lat, lon, forecastDays));
+  try {
+    const fresh = await weatherCache.getOrCompute(cacheKey, () =>
+      fetchWeatherNextForecastUncached(lat, lon, forecastDays)
+    );
+    weatherStaleCache.set(cacheKey, fresh);
+    return fresh;
+  } catch (err) {
+    const stale = weatherStaleCache.get(cacheKey);
+    if (stale) {
+      return {
+        ...stale,
+        degraded: true,
+        warning:
+          "Données météo en cache (limite de requêtes Open-Meteo atteinte). Certaines valeurs peuvent ne pas être à jour.",
+      };
+    }
+    throw err;
+  }
 }
 
 async function fetchWeatherNextForecastUncached(
@@ -259,11 +302,41 @@ async function fetchWeatherNextForecastUncached(
     timezone: 'auto',
   });
 
-  const resp = await fetch(`${OPEN_METEO_URL}?${params.toString()}`, {
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!resp.ok) {
-    throw new Error(`Open-Meteo HTTP ${resp.status}`);
+  const url = `${OPEN_METEO_URL}?${params.toString()}`;
+  let resp: Response | null = null;
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      resp = await fetch(url, { signal: AbortSignal.timeout(14000) });
+      if (resp.ok) break;
+      if (RETRYABLE_WEATHER_STATUSES.has(resp.status) && attempt < 2) {
+        const retryAfterSec = Number(resp.headers.get('retry-after'));
+        const delayMs =
+          Number.isFinite(retryAfterSec) && retryAfterSec > 0
+            ? Math.min(2500, retryAfterSec * 1000)
+            : 450 * 2 ** attempt + Math.round(Math.random() * 180);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      const err = new Error(`Open-Meteo HTTP ${resp.status}`) as Error & { statusCode?: number };
+      if (resp.status === 429) err.statusCode = 429;
+      throw err;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if ((err as { statusCode?: number }).statusCode === 429) {
+        throw err;
+      }
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
+        continue;
+      }
+      throw lastError;
+    }
+  }
+
+  if (!resp || !resp.ok) {
+    throw lastError ?? new Error('Open-Meteo indisponible');
   }
 
   const data = (await resp.json()) as {

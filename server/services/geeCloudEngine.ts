@@ -1,6 +1,14 @@
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import type { GeeExecutionResult } from './geeExecutor.ts';
+import {
+  ALPHAEARTH_ALL_BANDS,
+  ALPHAEARTH_DATASET_ID,
+  buildAlphaEarthExecutionResult,
+  summarizeEmbeddingVector,
+  type AlphaEarthLiveResult,
+  type NormalizedAlphaEarthParams,
+} from './alphaEarthEngine.ts';
 
 const require = createRequire(import.meta.url);
 // `@google/earthengine` is a CommonJS module; createRequire guarantees stable loading in Node 22 ESM.
@@ -833,5 +841,236 @@ export async function executeRealGeeCloudScript(params: {
       layers: resolvedLayers,
       source: `Google Earth Engine Cloud API v1 (${authInfo.projectId})`,
     } as GeeExecutionResult;
+  });
+}
+
+/**
+ * Executes native Google DeepMind AlphaEarth Foundations 64D analysis directly via the
+ * official `@google/earthengine` SDK (no arbitrary script execution / zero code injection).
+ * Supports three planetary 10m modes:
+ *  - `rgb`: Global 10m false-color composite of 3 chosen embedding dimensions (A00..A63)
+ *  - `drift`: Annual cosine drift (1 - dot(Y1, Y2)) with local mean & P90 statistics
+ *  - `similarity`: Global 10m cosine similarity search matching the clicked point's 64D vector
+ */
+export async function runAlphaEarthCloudAnalysis(params: {
+  normalized: NormalizedAlphaEarthParams;
+  bearerToken?: string | null;
+  projectId?: string | null;
+}): Promise<AlphaEarthLiveResult> {
+  const { normalized } = params;
+  const started = Date.now();
+
+  return withGeeMutex(async () => {
+    const authInfo = await authenticateAndInitGee({
+      bearerToken: params.bearerToken,
+      projectId: params.projectId,
+    });
+
+    const point = ee.Geometry.Point([normalized.lon, normalized.lat]);
+    const roi = point.buffer(normalized.radiusM);
+    const col = ee.ImageCollection(ALPHAEARTH_DATASET_ID);
+
+    const embEnd = col
+      .filterDate(`${normalized.yearEnd}-01-01`, `${normalized.yearEnd + 1}-01-01`)
+      .mosaic();
+
+    // Sample the 64-dimensional vector at the clicked coordinate (10m native pixel)
+    const rawSample = await evalGetInfo<Record<string, unknown> | null>(
+      embEnd.reduceRegion({
+        reducer: ee.Reducer.first(),
+        geometry: point,
+        scale: 10,
+        bestEffort: true,
+      }),
+      14_000
+    ).catch(() => null);
+
+    const vectorSummary = summarizeEmbeddingVector(rawSample);
+
+    let tileUrl = '';
+    let meanCosineDrift: number | null = null;
+    let p90CosineDrift: number | null = null;
+    let similarityMean: number | null = null;
+
+    if (normalized.mode === 'rgb') {
+      const mapInfo = await evalGetMapId(
+        embEnd,
+        {
+          bands: normalized.bands,
+          min: -0.3,
+          max: 0.3,
+        },
+        20_000
+      );
+      tileUrl = mapInfo.urlFormat;
+    } else if (normalized.mode === 'drift') {
+      const embStart = col
+        .filterDate(`${normalized.yearStart}-01-01`, `${normalized.yearStart + 1}-01-01`)
+        .mosaic();
+
+      const driftImg = ee.Image.constant(1)
+        .subtract(embStart.multiply(embEnd).reduce(ee.Reducer.sum()))
+        .clamp(0, 1)
+        .rename('drift');
+
+      const [mapInfo, driftStats] = await Promise.all([
+        evalGetMapId(
+          driftImg,
+          {
+            min: 0,
+            max: 0.35,
+            palette: ['#0f172a', '#0284c7', '#10b981', '#f59e0b', '#ef4444'],
+          },
+          20_000
+        ),
+        evalGetInfo<Record<string, number> | null>(
+          driftImg.reduceRegion({
+            reducer: ee.Reducer.mean().combine({
+              reducer2: ee.Reducer.percentile([90]),
+              sharedInputs: true,
+            }),
+            geometry: roi,
+            scale: 30,
+            maxPixels: 1e6,
+            bestEffort: true,
+          }),
+          15_000
+        ).catch(() => null),
+      ]);
+
+      tileUrl = mapInfo.urlFormat;
+      const rawMean = Number(driftStats?.drift_mean ?? driftStats?.mean);
+      const rawP90 = Number(driftStats?.drift_p90 ?? driftStats?.p90);
+      meanCosineDrift = Number.isFinite(rawMean) ? Number(rawMean.toFixed(4)) : null;
+      p90CosineDrift = Number.isFinite(rawP90) ? Number(rawP90.toFixed(4)) : null;
+    } else {
+      // Mode 'similarity': find all pixels across the globe matching the clicked point's 64D vector
+      if (vectorSummary.validBandCount < 32) {
+        throw Object.assign(
+          new Error(
+            'Aucun vecteur AlphaEarth 64D sur ce point exact (zone océanique ou hors couverture terrestre). Cliquez sur une terre émergée ou zone côtière.'
+          ),
+          { statusCode: 404 }
+        );
+      }
+
+      const refImg = ee.Image.constant(vectorSummary.values64).rename(ALPHAEARTH_ALL_BANDS);
+      const simImg = embEnd
+        .select(ALPHAEARTH_ALL_BANDS)
+        .multiply(refImg)
+        .reduce(ee.Reducer.sum())
+        .clamp(-1, 1)
+        .rename('similarity');
+
+      const [mapInfo, simStats] = await Promise.all([
+        evalGetMapId(
+          simImg,
+          {
+            min: 0.55,
+            max: 1.0,
+            palette: ['#090d1a', '#1e3a8a', '#06b6d4', '#34d399', '#fde047'],
+          },
+          20_000
+        ),
+        evalGetInfo<Record<string, number> | null>(
+          simImg.reduceRegion({
+            reducer: ee.Reducer.mean(),
+            geometry: roi,
+            scale: 40,
+            maxPixels: 1e6,
+            bestEffort: true,
+          }),
+          14_000
+        ).catch(() => null),
+      ]);
+
+      tileUrl = mapInfo.urlFormat;
+      const rawSim = Number(simStats?.similarity ?? simStats?.mean);
+      similarityMean = Number.isFinite(rawSim) ? Number(rawSim.toFixed(4)) : null;
+    }
+
+    return buildAlphaEarthExecutionResult({
+      normalized,
+      projectId: authInfo.projectId,
+      authMode: authInfo.mode,
+      tileUrl,
+      latencyMs: Date.now() - started,
+      meanCosineDrift,
+      p90CosineDrift,
+      similarityMean,
+      vectorSummary,
+    });
+  });
+}
+
+/**
+ * Lightweight AlphaEarth 64D drift probe used by `/api/analyze` when a user has
+ * an active OAuth GEE Bearer token (or server SA) so hydric risk and Gemma briefings
+ * incorporate genuine live 64D cosine drift without blocking on slow responses.
+ */
+export async function computeLiveAlphaEarthPointDrift(params: {
+  lat: number;
+  lon: number;
+  radiusM: number;
+  bearerToken?: string | null;
+  projectId?: string | null;
+  yearStart?: number;
+  yearEnd?: number;
+}): Promise<{
+  projectId: string;
+  meanCosineDrift: number | null;
+  p90CosineDrift: number | null;
+  tileUrl: string;
+} | null> {
+  const yearStart = params.yearStart ?? 2023;
+  const yearEnd = params.yearEnd ?? 2024;
+  return withGeeMutex(async () => {
+    const authInfo = await authenticateAndInitGee({
+      bearerToken: params.bearerToken,
+      projectId: params.projectId,
+    });
+    const point = ee.Geometry.Point([params.lon, params.lat]);
+    const roi = point.buffer(params.radiusM);
+    const col = ee.ImageCollection(ALPHAEARTH_DATASET_ID);
+    const embY1 = col.filterDate(`${yearStart}-01-01`, `${yearStart + 1}-01-01`).mosaic();
+    const embY2 = col.filterDate(`${yearEnd}-01-01`, `${yearEnd + 1}-01-01`).mosaic();
+    const driftImg = ee.Image.constant(1)
+      .subtract(embY1.multiply(embY2).reduce(ee.Reducer.sum()))
+      .clamp(0, 1)
+      .rename('drift');
+
+    const [mapInfo, stats] = await Promise.all([
+      evalGetMapId(
+        driftImg,
+        {
+          min: 0,
+          max: 0.35,
+          palette: ['#0f172a', '#0284c7', '#10b981', '#f59e0b', '#ef4444'],
+        },
+        9_000
+      ),
+      evalGetInfo<Record<string, number> | null>(
+        driftImg.reduceRegion({
+          reducer: ee.Reducer.mean().combine({
+            reducer2: ee.Reducer.percentile([90]),
+            sharedInputs: true,
+          }),
+          geometry: roi,
+          scale: 40,
+          maxPixels: 5e5,
+          bestEffort: true,
+        }),
+        8_000
+      ).catch(() => null),
+    ]);
+
+    const rawMean = Number(stats?.drift_mean ?? stats?.mean);
+    const rawP90 = Number(stats?.drift_p90 ?? stats?.p90);
+    return {
+      projectId: authInfo.projectId,
+      meanCosineDrift: Number.isFinite(rawMean) ? Number(rawMean.toFixed(4)) : null,
+      p90CosineDrift: Number.isFinite(rawP90) ? Number(rawP90.toFixed(4)) : null,
+      tileUrl: mapInfo.urlFormat,
+    };
   });
 }

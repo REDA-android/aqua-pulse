@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveWeatherAlerts, describeWmoCode, type WeatherAlert } from './weatherNext.ts';
+import {
+  buildUnavailableWeatherFallback,
+  deriveWeatherAlerts,
+  describeWmoCode,
+  type WeatherAlert,
+} from './weatherNext.ts';
+import { computeHydricRisk } from './hydricRisk.ts';
 
 test('describeWmoCode returns French descriptions for WMO codes', () => {
   assert.equal(describeWmoCode(0), 'Ciel dégagé');
@@ -53,4 +59,35 @@ test('deriveWeatherAlerts prioritizes critical storms, heatwaves, winds, and def
   assert.ok(alerts.some((a: WeatherAlert) => a.category === 'heat'));
   assert.ok(alerts.some((a: WeatherAlert) => a.category === 'drought'));
   assert.ok(alerts.some((a: WeatherAlert) => a.category === 'uv'));
+});
+
+test('buildUnavailableWeatherFallback and computeHydricRisk mark Open-Meteo 429 degraded without fake 0mm values', () => {
+  const fallback = buildUnavailableWeatherFallback('Open-Meteo HTTP 429');
+  assert.equal(fallback.degraded, true);
+  assert.equal(fallback.series.length, 0);
+  assert.match(fallback.warning || '', /429/);
+
+  const risk = computeHydricRisk(
+    {
+      source: 'NASA POWER',
+      window: { start: '2026-11-01', end: '2026-11-30', days_with_data: 30 },
+      series: [],
+      summary: {
+        total_precip_30d_mm: 12,
+        mean_temp_max_c: 24,
+        peak_temp_max_c: 30,
+        mean_soil_wetness_top: 0.24,
+        mean_soil_wetness_root: 0.25,
+        latest_soil_wetness_root: 0.22,
+      },
+    },
+    fallback
+  );
+
+  const balanceFactor = risk.factors.find((f) => f.name.includes('Bilan Hydrique'));
+  const thermalFactor = risk.factors.find((f) => f.name.includes('Pression Thermique'));
+  assert.equal(balanceFactor?.value, 'Indisponible');
+  assert.equal(balanceFactor?.contribution, 0);
+  assert.equal(thermalFactor?.value, 'Indisponible');
+  assert.equal(thermalFactor?.contribution, 0);
 });

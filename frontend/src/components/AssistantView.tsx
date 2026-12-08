@@ -23,6 +23,7 @@ import { persistChatTurn } from '../services/firebase';
 import { GemmaBriefView } from './GemmaBriefView';
 import { ChatMarkdown } from './ChatMarkdown';
 import { APP_BRAND } from '../config/brand';
+import { checkLiveWsCapability, resolveLiveWebSocketUrl } from '../utils/liveWsUrl';
 
 interface Props {
   analysis: AnalysisResponse | null;
@@ -31,6 +32,8 @@ interface Props {
   activeSpectralIndex: string;
   onReanalyzeBrief: () => void;
   briefLoading: boolean;
+  analysisError?: string | null;
+  onRetryAnalysis?: () => void;
 }
 
 interface VoiceTranscriptItem {
@@ -98,7 +101,16 @@ const VoiceLiveIcon: React.FC<{ size?: number; className?: string }> = ({
 );
 
 export const AssistantView: React.FC<Props> = React.memo(
-  ({ analysis, selectedCoords, mapCenter, activeSpectralIndex, onReanalyzeBrief, briefLoading }) => {
+  ({
+    analysis,
+    selectedCoords,
+    mapCenter,
+    activeSpectralIndex,
+    onReanalyzeBrief,
+    briefLoading,
+    analysisError = null,
+    onRetryAnalysis,
+  }) => {
     const { user } = useFirebaseAuth();
 
     const [subMode, setSubMode] = useState<'chat' | 'brief'>('chat');
@@ -337,6 +349,14 @@ export const AssistantView: React.FC<Props> = React.memo(
         return;
       }
 
+      const wsCap = await checkLiveWsCapability();
+      if (!wsCap.supported) {
+        voiceHasErrorRef.current = true;
+        setVoiceError(wsCap.reason || 'Audio temps réel indisponible sur cet hébergement.');
+        setVoiceStatus('error');
+        return;
+      }
+
       try {
         // Create and resume AudioContexts during the user click gesture to satisfy browser autoplay policy
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -357,8 +377,7 @@ export const AssistantView: React.FC<Props> = React.memo(
         });
         micStreamRef.current = stream;
 
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${protocol}//${window.location.host}/live`);
+        const ws = new WebSocket(resolveLiveWebSocketUrl('/live'));
         wsRef.current = ws;
 
         ws.onopen = () => {
@@ -526,6 +545,8 @@ export const AssistantView: React.FC<Props> = React.memo(
               data={analysis}
               onReanalyze={onReanalyzeBrief}
               isLoading={briefLoading}
+              analysisError={analysisError}
+              onRetryAnalysis={onRetryAnalysis}
             />
           </div>
         ) : (

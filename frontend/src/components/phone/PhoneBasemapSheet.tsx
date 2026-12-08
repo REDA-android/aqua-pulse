@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide';
 import { BasemapId } from '../../types';
+import { LiquidGlassSurface } from '../LiquidGlassSurface';
 import { BASEMAPS } from '../MapCanvas';
 
 interface Props {
@@ -93,9 +94,16 @@ export const PhoneBasemapSheet: React.FC<Props> = React.memo(
           className="absolute inset-0 bg-black/65 backdrop-blur-sm phi-transition"
         />
 
-        {/* Compact Mobile Action Drawer */}
-        <div className="relative z-10 max-h-[82dvh] flex flex-col bg-[#070c18] border-t border-white/15 rounded-t-[24px] shadow-[0_-16px_48px_rgba(0,0,0,0.85)] phi-enter-up overflow-hidden">
-          <div className="px-4 pt-2.5 pb-3 border-b border-white/[0.08] shrink-0">
+        {/* Compact Mobile Liquid Glass Action Drawer */}
+        <LiquidGlassSurface
+          cornerRadius={26}
+          bezelWidth={20}
+          tone="elevated"
+          style={{ borderBottomLeftRadius: '0px', borderBottomRightRadius: '0px' }}
+          className="relative z-10 max-h-[82dvh] shadow-[0_-16px_48px_rgba(0,0,0,0.8)] phi-enter-up"
+          contentClassName="flex flex-col max-h-[82dvh]"
+        >
+          <div className="px-4 pt-2.5 pb-3 border-b border-white/[0.1] shrink-0">
             <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-2.5" aria-hidden="true" />
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -267,7 +275,7 @@ export const PhoneBasemapSheet: React.FC<Props> = React.memo(
               </div>
             </div>
           </div>
-        </div>
+        </LiquidGlassSurface>
       </div>
     );
   }

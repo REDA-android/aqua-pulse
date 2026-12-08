@@ -10,6 +10,7 @@ import {
   GeeExecutionResult,
   SpectralIndexItem,
 } from '../types';
+import { AnimatedNumber } from './ui/AnimatedNumber';
 
 interface Props {
   activeSpectralIndex: string;
@@ -388,11 +389,23 @@ export const CatalogView: React.FC<Props> = React.memo(({
       {/* Results Count + optional unsupported toggle */}
       <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums px-1">
         <span>
-          {subTab === 'indices'
-            ? `${indices.length} / ${indicesTotal} indices ${showUnsupportedIndices ? '(tous)' : 'compatibles carte'}`
-            : datasetCategory === 'executable'
-            ? `${datasets.length} / ${datasetsTotal} couches Open-Cloud`
-            : `${datasets.length} / ${datasetsTotal.toLocaleString('fr-FR')} datasets GEE`}
+          {subTab === 'indices' ? (
+            <>
+              <AnimatedNumber value={indices.length} durationMs={260} /> /{' '}
+              <AnimatedNumber value={indicesTotal} durationMs={360} /> indices{' '}
+              {showUnsupportedIndices ? '(tous)' : 'compatibles carte'}
+            </>
+          ) : datasetCategory === 'executable' ? (
+            <>
+              <AnimatedNumber value={datasets.length} durationMs={260} /> /{' '}
+              <AnimatedNumber value={datasetsTotal} durationMs={360} /> couches Open-Cloud
+            </>
+          ) : (
+            <>
+              <AnimatedNumber value={datasets.length} durationMs={260} /> /{' '}
+              <AnimatedNumber value={datasetsTotal} locale="fr-FR" durationMs={420} /> datasets GEE
+            </>
+          )}
         </span>
         <div className="flex items-center gap-2 shrink-0">
           {subTab === 'indices' &&

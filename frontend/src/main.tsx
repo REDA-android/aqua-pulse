@@ -10,12 +10,9 @@ import './index.css';
 if (typeof document !== 'undefined' && typeof navigator !== 'undefined') {
   document.documentElement.dataset.theme = 'dark';
   const nav = navigator as Navigator & { deviceMemory?: number };
-  const lowCores = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4;
-  const lowRam = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4;
-  const reducedMotion =
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (lowCores || lowRam || reducedMotion) {
+  const lowCores = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 2;
+  const lowRam = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2;
+  if (lowCores || lowRam) {
     document.documentElement.dataset.perfTier = 'lite';
   }
 }

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Button, Spinner, TabBar } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import {
@@ -19,7 +19,9 @@ import {
 } from 'lucide';
 import { AnalysisResponse, BasemapId, StudioTab } from '../../types';
 import { APP_BRAND } from '../../config/brand';
+import { resolvePlatformShortcut } from '../../utils/appUiMotion';
 import { LiquidGlassSurface } from '../LiquidGlassSurface';
+import { AnimatedNumber } from '../ui/AnimatedNumber';
 
 interface Props {
   gmpQuotaExceeded: boolean;
@@ -49,6 +51,7 @@ interface Props {
   headerMorphIcon: any;
   studioContent: React.ReactNode;
   activeAlertCount?: number;
+  ecoButton?: React.ReactNode;
 }
 
 const STUDIO_TABS: Array<{ id: StudioTab; label: string; icon: any }> = [
@@ -92,7 +95,38 @@ export const DesktopShell: React.FC<Props> = React.memo(
     headerMorphIcon,
     studioContent,
     activeAlertCount = 0,
+    ecoButton,
   }) => {
+    const searchInputRef = useRef<HTMLInputElement>(null);
+    const shortcutLabel = useMemo(
+      () =>
+        resolvePlatformShortcut(
+          typeof navigator !== 'undefined' ? navigator.platform || navigator.userAgent : undefined
+        ),
+      []
+    );
+
+    useEffect(() => {
+      const handleGlobalKeyDown = (ev: KeyboardEvent) => {
+        if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+          ev.preventDefault();
+          const input = searchInputRef.current;
+          if (input) {
+            input.focus();
+            input.select();
+          }
+        } else if (ev.key === 'Escape' && document.activeElement === searchInputRef.current) {
+          if (query) {
+            onChangeQuery('');
+          } else {
+            searchInputRef.current?.blur();
+          }
+        }
+      };
+      window.addEventListener('keydown', handleGlobalKeyDown);
+      return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    }, [query, onChangeQuery]);
+
     const tabBarItems = useMemo(
       () =>
         STUDIO_TABS.map((tab) => ({
@@ -101,7 +135,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
             tab.id === 'monitoring' && activeAlertCount > 0
               ? `Veille (${activeAlertCount})`
               : tab.label,
-          icon: <MorphIcon icon={tab.icon} size={14} strokeWidth={2.1} reducedMotion="user" />,
+          icon: <MorphIcon icon={tab.icon} size={14} strokeWidth={2.1} spring="snappy" reducedMotion="user" />,
         })),
       [activeAlertCount]
     );
@@ -117,33 +151,32 @@ export const DesktopShell: React.FC<Props> = React.memo(
         >
           {/* Brand Badge (Refractive Liquid Glass) */}
           <LiquidGlassSurface
-            cornerRadius={18}
-            bezelWidth={16}
-            displacementScale={26}
-            aberrationIntensity={1.6}
+            cornerRadius={22}
+            bezelWidth={18}
+            tone="clear"
+            interactive
             className="h-11 shrink-0 pointer-events-auto"
-            contentClassName="px-3 flex items-center gap-2.5"
+            contentClassName="px-3.5 flex items-center gap-2.5"
           >
             <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-md shadow-sky-500/20 shrink-0">
-              <MorphIcon icon={headerMorphIcon} size={15} strokeWidth={2.5} reducedMotion="user" />
+              <MorphIcon icon={headerMorphIcon} size={15} strokeWidth={2.5} spring="smooth" reducedMotion="user" />
             </div>
             <div className="leading-tight">
               <h1 className="text-xs font-extrabold tracking-tight text-white whitespace-nowrap">
                 {APP_BRAND.name}
               </h1>
-              <p className="text-[9.5px] font-mono text-slate-300/80 whitespace-nowrap">
+              <p className="text-[9.5px] font-mono text-slate-200/85 whitespace-nowrap">
                 Sentinel-2 · NASA · GEE
               </p>
             </div>
           </LiquidGlassSurface>
 
-          {/* Omni-Search (Refractive Liquid Glass) */}
-          <div className="relative flex-1 max-w-2xl mr-auto min-w-0 pointer-events-auto">
+          {/* Omni-Search (Refractive Liquid Glass + Keyboard Command Shortcut) */}
+          <div className="relative flex-1 max-w-md xl:max-w-lg mr-auto min-w-0 pointer-events-auto">
             <LiquidGlassSurface
-              cornerRadius={18}
+              cornerRadius={22}
               bezelWidth={18}
-              displacementScale={28}
-              aberrationIntensity={1.8}
+              tone="clear"
               className="h-11"
               contentClassName="flex items-center"
             >
@@ -153,12 +186,19 @@ export const DesktopShell: React.FC<Props> = React.memo(
                 aria-label="Rechercher un lieu sur Terre"
                 className="w-full h-full flex items-center pl-3 pr-1.5 gap-1.5"
               >
-                {searching || isLoading ? (
-                  <Spinner size="sm" className="text-sky-400 shrink-0" />
-                ) : (
-                  <MorphIcon icon={Search} size={15} className="text-slate-300 shrink-0" reducedMotion="user" />
-                )}
+                <MorphIcon
+                  icon={searching || isLoading ? Loader2 : Search}
+                  size={15}
+                  spring="snappy"
+                  className={
+                    searching || isLoading
+                      ? 'text-sky-400 animate-spin shrink-0'
+                      : 'text-slate-300 shrink-0'
+                  }
+                  reducedMotion="user"
+                />
                 <input
+                  ref={searchInputRef}
                   id="place-search-input"
                   name="place_query"
                   type="search"
@@ -168,6 +208,28 @@ export const DesktopShell: React.FC<Props> = React.memo(
                   aria-label="Nom du lieu à analyser"
                   className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none min-w-0"
                 />
+                {query.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    title="Effacer la recherche"
+                    aria-label="Effacer la recherche"
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/12 phi-transition shrink-0"
+                  >
+                    <MorphIcon icon={X} size={13} spring="snappy" reducedMotion="user" />
+                  </button>
+                ) : (
+                  <kbd
+                    aria-hidden="true"
+                    className="aq-kbd hidden sm:inline-flex shrink-0"
+                    title={`Raccourci recherche (${shortcutLabel})`}
+                  >
+                    {shortcutLabel}
+                  </kbd>
+                )}
                 <button
                   type="button"
                   onClick={onGps}
@@ -179,6 +241,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
                   <MorphIcon
                     icon={gpsBusy ? Loader2 : Crosshair}
                     size={15}
+                    spring="snappy"
                     className={gpsBusy ? 'animate-spin' : ''}
                     reducedMotion="user"
                   />
@@ -216,6 +279,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
 
           {/* Right Controls (Glisse Buttons) */}
           <div className="flex items-center gap-2 pointer-events-auto shrink-0">
+            {ecoButton}
             {authButton}
 
             {selectedCoords && (
@@ -244,6 +308,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
                 <MorphIcon
                   icon={dockOpen ? PanelRightClose : PanelRightOpen}
                   size={15}
+                  spring="snappy"
                   reducedMotion="user"
                 />
               }
@@ -256,12 +321,12 @@ export const DesktopShell: React.FC<Props> = React.memo(
                     className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-mono text-[10px] font-bold tabular-nums"
                     title={`${activeAlertCount} alerte(s) hydrique(s) active(s)`}
                   >
-                    {activeAlertCount}
+                    <AnimatedNumber value={activeAlertCount} durationMs={320} />
                   </span>
                 )}
                 {analysis && (
                   <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-white font-mono text-[10px] tabular-nums">
-                    {analysis.risk.score}
+                    <AnimatedNumber value={analysis.risk.score} durationMs={480} />
                   </span>
                 )}
               </span>
@@ -272,10 +337,9 @@ export const DesktopShell: React.FC<Props> = React.memo(
         {/* 2. DISMISSIBLE EMPTY-STATE CARD (Refractive Liquid Glass) */}
         {showWelcomeCard && !dockOpen && (
           <LiquidGlassSurface
-            cornerRadius={20}
+            cornerRadius={22}
             bezelWidth={22}
-            displacementScale={30}
-            aberrationIntensity={1.8}
+            tone="regular"
             className={`fixed left-3 z-20 phi-panel-transition phi-enter-up max-w-[336px] ${
               basemap === 'google' ? 'bottom-[84px]' : 'bottom-16'
             }`}
@@ -324,10 +388,10 @@ export const DesktopShell: React.FC<Props> = React.memo(
                 variant="glass"
                 size="md"
                 onClick={onOpenCatalogDock}
-                icon={<MorphIcon icon={Database} size={14} className="text-sky-400" reducedMotion="user" />}
+                icon={<MorphIcon icon={Database} size={14} className="text-sky-400" spring="snappy" reducedMotion="user" />}
                 className="aq-glisse-btn flex-1 !h-9"
               >
-                280+ Indices
+                <AnimatedNumber value={273} durationMs={520} /> Indices
               </Button>
             </div>
           </LiquidGlassSurface>
@@ -347,10 +411,9 @@ export const DesktopShell: React.FC<Props> = React.memo(
           }`}
         >
           <LiquidGlassSurface
-            cornerRadius={22}
+            cornerRadius={24}
             bezelWidth={24}
-            displacementScale={32}
-            aberrationIntensity={1.6}
+            tone="elevated"
             overflowVisible
             className="w-full h-full"
             contentClassName="flex flex-col overflow-visible"

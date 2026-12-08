@@ -76,13 +76,12 @@ export const MobileLandscapePanel: React.FC<Props> = React.memo(
         }`}
       >
         <LiquidGlassSurface
-          cornerRadius={0}
-          bezelWidth={20}
-          displacementScale={26}
-          aberrationIntensity={1.5}
+          cornerRadius={22}
+          bezelWidth={22}
+          tone="elevated"
           overflowVisible
           className="w-full h-full"
-          style={{ borderTopLeftRadius: '22px', borderBottomLeftRadius: '22px' }}
+          style={{ borderTopRightRadius: '0px', borderBottomRightRadius: '0px' }}
           contentClassName="flex flex-col overflow-visible"
         >
           {/* Compact Landscape Header: Glisse TabBar + Close (with lens clearance) */}

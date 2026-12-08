@@ -27,11 +27,12 @@ export function computeHydricRisk(
 ): HydricRisk {
   const nasaSum = nasa.summary;
   const wxSum = weather.summary;
+  const wxUnavailable = Boolean(weather.degraded && weather.series.length === 0);
 
   // 1. Forecast 7-day water balance deficit: P - ET0 (mm)
   const netBalance = wxSum.net_water_balance_7d_mm ?? 0.0;
-  const deficitMm = Math.max(0.0, -Number(netBalance));
-  const balanceScore = Math.min(40.0, (deficitMm / 35.0) * 40.0);
+  const deficitMm = wxUnavailable ? 0.0 : Math.max(0.0, -Number(netBalance));
+  const balanceScore = wxUnavailable ? 0.0 : Math.min(40.0, (deficitMm / 35.0) * 40.0);
 
   // 2. NASA POWER root-zone soil wetness (0.0 = bone dry, 1.0 = saturated)
   const rootWet = nasaSum.latest_soil_wetness_root ?? nasaSum.mean_soil_wetness_root;
@@ -45,7 +46,7 @@ export function computeHydricRisk(
   const precip30d = Number(nasaSum.total_precip_30d_mm ?? 0.0);
   const rainScarcity = Math.max(0.0, Math.min(1.0, (40.0 - precip30d) / 40.0)) * 15.0;
 
-  const maxTemp = wxSum.max_temp_7d_c;
+  const maxTemp = wxUnavailable ? null : wxSum.max_temp_7d_c;
   let thermalStress = 0.0;
   if (maxTemp !== null && maxTemp !== undefined) {
     thermalStress = Math.max(0.0, Math.min(1.0, (Number(maxTemp) - 22.0) / 20.0)) * 10.0;
@@ -78,7 +79,9 @@ export function computeHydricRisk(
     label = 'Équilibre Hydrique Favorable';
   }
 
-  const signedNet = `${netBalance >= 0 ? '+' : ''}${netBalance.toFixed(1)} mm`;
+  const signedNet = wxUnavailable
+    ? 'Indisponible'
+    : `${netBalance >= 0 ? '+' : ''}${netBalance.toFixed(1)} mm`;
   const factors: RiskFactor[] = [
     {
       name: 'Bilan Hydrique 7j (Pluie - ET0)',
@@ -100,7 +103,7 @@ export function computeHydricRisk(
     },
     {
       name: 'Pression Thermique 7j (WeatherNext)',
-      value: maxTemp !== null && maxTemp !== undefined ? `${Number(maxTemp).toFixed(1)} °C` : 'N/A',
+      value: maxTemp !== null && maxTemp !== undefined ? `${Number(maxTemp).toFixed(1)} °C` : 'Indisponible',
       contribution: round1(thermalStress),
       max: 10,
     },

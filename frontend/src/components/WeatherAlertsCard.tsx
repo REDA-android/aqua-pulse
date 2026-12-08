@@ -66,13 +66,16 @@ function iconForCategory(category: WeatherAlert['category']) {
 export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isPhone = false }) => {
   const alerts = weathernext.alerts ?? [];
   const current = weathernext.current;
+  const wxUnavailable = Boolean(weathernext.degraded && weathernext.series.length === 0);
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
   // Mobile-only compact collapsible weather alert strip so 2x2 KPIs stay visible above the fold
   if (isPhone) {
     const hasCritical = alerts.some((a) => a.severity === 'critical');
     const hasAlerts = alerts.length > 0;
-    const cleanWeatherLabel = current?.weather_label
+    const cleanWeatherLabel = wxUnavailable
+      ? 'Prévisions temporairement indisponibles'
+      : current?.weather_label
       ? normalizeUnavailableLabel(current.weather_label)
       : 'Donnée indisponible';
 
@@ -81,7 +84,7 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
         className={`spatial-card rounded-2xl overflow-hidden border ${
           hasCritical
             ? 'border-rose-400/40'
-            : hasAlerts
+            : hasAlerts || wxUnavailable
             ? 'border-amber-400/40'
             : 'border-white/[0.1]'
         }`}
@@ -96,12 +99,12 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <MorphIcon
-              icon={hasAlerts ? AlertTriangle : ShieldCheck}
+              icon={hasAlerts || wxUnavailable ? AlertTriangle : ShieldCheck}
               size={15}
               className={
                 hasCritical
                   ? 'text-rose-400 shrink-0'
-                  : hasAlerts
+                  : hasAlerts || wxUnavailable
                   ? 'text-amber-400 shrink-0'
                   : 'text-emerald-400 shrink-0'
               }
@@ -116,12 +119,16 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
                   className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${
                     hasCritical
                       ? 'bg-rose-500/20 text-rose-200 border-rose-400/40'
-                      : hasAlerts
+                      : hasAlerts || wxUnavailable
                       ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
                       : 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40'
                   }`}
                 >
-                  {hasAlerts ? `${alerts.length} alerte${alerts.length > 1 ? 's' : ''}` : 'Nominal'}
+                  {wxUnavailable
+                    ? 'Indisponible'
+                    : hasAlerts
+                    ? `${alerts.length} alerte${alerts.length > 1 ? 's' : ''}`
+                    : 'Nominal'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
@@ -228,7 +235,11 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
           <span>Alertes Météo Temps Réel</span>
         </h3>
         <span className="text-[10px] font-mono text-slate-400">
-          {alerts.length > 0 ? `${alerts.length} alerte${alerts.length > 1 ? 's' : ''}` : 'Nominal'}
+          {wxUnavailable
+            ? 'Indisponible'
+            : alerts.length > 0
+            ? `${alerts.length} alerte${alerts.length > 1 ? 's' : ''}`
+            : 'Nominal'}
         </span>
       </div>
 
@@ -254,7 +265,17 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
       )}
 
       {/* Critical / High / Moderate Warnings List */}
-      {alerts.length === 0 ? (
+      {wxUnavailable ? (
+        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-100">
+          <MorphIcon icon={AlertTriangle} size={15} className="text-amber-300 shrink-0" reducedMotion="user" />
+          <div className="min-w-0">
+            <p className="font-semibold leading-tight">Observation météo temporairement indisponible</p>
+            <p className="text-[10.5px] text-amber-200/80 mt-0.5">
+              {weathernext.warning || 'Open-Meteo HTTP 429 — les mesures satellitaires NASA restent actives.'}
+            </p>
+          </div>
+        </div>
+      ) : alerts.length === 0 ? (
         <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200">
           <MorphIcon icon={ShieldCheck} size={15} className="text-emerald-400 shrink-0" reducedMotion="user" />
           <div className="min-w-0">

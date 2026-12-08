@@ -19,6 +19,8 @@ import {
   ChevronDown,
   LocateFixed,
   Map as MapIcon,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide';
 import { isMissingMetricValue } from '../utils/mobileFormatting';
 import {
@@ -32,6 +34,9 @@ import {
 import type { SpectralScope } from '../utils/spectralAdvisor';
 import { EarthScienceCards } from './EarthScienceCards';
 import { WeatherAlertsCard } from './WeatherAlertsCard';
+import { AnimatedNumber } from './ui/AnimatedNumber';
+import { SpotlightCard, type SpotlightTone } from './ui/SpotlightCard';
+import { TelemetrySkeleton } from './ui/TelemetrySkeleton';
 
 const SpectralHistoryChart = React.lazy(() =>
   import('./SpectralHistoryChart').then((m) => ({ default: m.SpectralHistoryChart }))
@@ -118,8 +123,20 @@ const RiskHeroCard = React.memo<{
     spectralScope,
   ]);
 
+  const riskSpotlightTone: SpotlightTone =
+    risk.level === 'CRITICAL'
+      ? 'rose'
+      : risk.level === 'HIGH' || risk.level === 'MODERATE'
+      ? 'amber'
+      : 'emerald';
+
   return (
-    <div className={`spatial-card rounded-2xl ${isPhone ? 'p-3.5 space-y-2.5' : 'p-4 space-y-3'}`}>
+    <SpotlightCard
+      tone={riskSpotlightTone}
+      interactive={!isPhone}
+      className={`rounded-2xl ${isPhone ? 'p-3.5' : 'p-4'}`}
+    >
+      <div className={isPhone ? 'space-y-2.5' : 'space-y-3'}>
       <div className={`flex items-center ${isPhone ? 'gap-3' : 'gap-4'}`}>
         <div className={`relative shrink-0 ${isPhone ? 'w-16 h-16' : 'w-20 h-20'}`}>
           <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90" aria-hidden="true">
@@ -139,7 +156,7 @@ const RiskHeroCard = React.memo<{
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className={`${isPhone ? 'text-lg' : 'text-xl'} font-bold text-white tabular-nums leading-none`}>
-              {risk.score}
+              <AnimatedNumber value={risk.score} durationMs={560} />
             </span>
             <span className="text-[9px] font-mono text-slate-400 mt-0.5">/ 100</span>
           </div>
@@ -193,6 +210,7 @@ const RiskHeroCard = React.memo<{
               icon={exportedJustNow ? Check : FileDown}
               size={13}
               strokeWidth={2.2}
+              spring="snappy"
               className="shrink-0"
               reducedMotion="user"
             />
@@ -231,6 +249,7 @@ const RiskHeroCard = React.memo<{
               icon={savedJustNow ? Check : Bookmark}
               size={13}
               strokeWidth={2.1}
+              spring="snappy"
               className="shrink-0"
               reducedMotion="user"
             />
@@ -279,6 +298,7 @@ const RiskHeroCard = React.memo<{
                 icon={exportedJustNow ? Check : FileDown}
                 size={14}
                 strokeWidth={2.2}
+                spring="snappy"
                 reducedMotion="user"
               />
               <span>{exportedJustNow ? 'Rapport PDF prêt' : 'Exporter Rapport PDF'}</span>
@@ -316,6 +336,7 @@ const RiskHeroCard = React.memo<{
                 icon={savedJustNow ? Check : Bookmark}
                 size={14}
                 strokeWidth={2.1}
+                spring="snappy"
                 reducedMotion="user"
               />
               <span>{savedJustNow ? 'Sauvegardé' : 'Sauvegarder'}</span>
@@ -349,7 +370,8 @@ const RiskHeroCard = React.memo<{
           )}
         </>
       )}
-    </div>
+      </div>
+    </SpotlightCard>
   );
 });
 
@@ -358,88 +380,121 @@ const HydricKpiGrid = React.memo<{
   weathernext: WeatherNextData;
   isPhone?: boolean;
 }>(({ nasaPower, weathernext, isPhone = false }) => {
+  const wxUnavailable = Boolean(weathernext.degraded && weathernext.series.length === 0);
   const formatted = useMemo(() => {
     const ns = nasaPower.summary;
     const ws = weathernext.summary;
     return {
+      wxUnavailable,
       netBalanceSign: ws.net_water_balance_7d_mm > 0 ? '+' : '',
       netBalance: ws.net_water_balance_7d_mm,
       precip7d: ws.total_precip_7d_mm,
       et07d: ws.total_et0_7d_mm,
+      rootNum: ns.latest_soil_wetness_root !== null ? Math.round(ns.latest_soil_wetness_root * 100) : null,
       rootPct: ns.latest_soil_wetness_root !== null ? `${Math.round(ns.latest_soil_wetness_root * 100)}%` : 'N/A',
       topPct: ns.mean_soil_wetness_top !== null ? `${Math.round(ns.mean_soil_wetness_top * 100)}%` : 'N/A',
-      maxTemp7d: ws.max_temp_7d_c !== null && ws.max_temp_7d_c !== undefined ? String(ws.max_temp_7d_c) : null,
+      maxTemp7dNum:
+        !wxUnavailable && ws.max_temp_7d_c !== null && ws.max_temp_7d_c !== undefined
+          ? ws.max_temp_7d_c
+          : null,
       peakTemp30d: ns.peak_temp_max_c !== null && ns.peak_temp_max_c !== undefined ? `${ns.peak_temp_max_c} °C` : 'N/A',
       precip30d: ns.total_precip_30d_mm,
-      maxWind7d: ws.max_wind_7d_kmh !== null && ws.max_wind_7d_kmh !== undefined ? `${ws.max_wind_7d_kmh} km/h` : 'N/A',
+      maxWind7d:
+        !wxUnavailable && ws.max_wind_7d_kmh !== null && ws.max_wind_7d_kmh !== undefined
+          ? `${ws.max_wind_7d_kmh} km/h`
+          : 'N/A',
     };
-  }, [nasaPower.summary, weathernext.summary]);
+  }, [nasaPower.summary, weathernext.summary, wxUnavailable]);
 
   return (
     <div className="grid grid-cols-2 gap-2.5" data-testid="hydric-kpi-grid">
-      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
-        <div className="flex items-center gap-1.5 text-sky-400 text-[11px] font-medium">
-          <MorphIcon icon={Droplets} size={13} className="shrink-0" reducedMotion="user" />
-          <span className="truncate">Bilan Eau 7j</span>
-        </div>
-        <p className="text-lg font-bold text-white tabular-nums tracking-tight">
-          {formatted.netBalanceSign}
-          {formatted.netBalance} <span className="text-xs font-normal text-slate-400">mm</span>
-        </p>
-        <p className="text-[10px] text-slate-400 font-mono truncate">
-          Pluie {formatted.precip7d} − ET0 {formatted.et07d}
-        </p>
-      </div>
-
-      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
-        <div className="flex items-center gap-1.5 text-emerald-400 text-[11px] font-medium">
-          <MorphIcon icon={Activity} size={13} className="shrink-0" reducedMotion="user" />
-          <span className="truncate">Sol Racinaire</span>
-        </div>
-        {isPhone && formatted.rootPct === 'N/A' ? (
-          <div className="pt-0.5">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/10 text-xs font-mono font-semibold text-slate-300">
-              N/A
-            </span>
+      <SpotlightCard tone="sky" interactive={!isPhone} className="rounded-xl p-3 min-w-0">
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 text-sky-400 text-[11px] font-medium">
+            <MorphIcon icon={Droplets} size={13} className="shrink-0" reducedMotion="user" />
+            <span className="truncate">Bilan Eau 7j</span>
           </div>
-        ) : (
-          <p className="text-lg font-bold text-white tabular-nums tracking-tight">{formatted.rootPct}</p>
-        )}
-        <p className="text-[10px] text-slate-400 font-mono truncate">SMAP Surf. {formatted.topPct}</p>
-      </div>
-
-      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
-        <div className="flex items-center gap-1.5 text-amber-400 text-[11px] font-medium">
-          <MorphIcon icon={Flame} size={13} className="shrink-0" reducedMotion="user" />
-          <span className="truncate">Pic Thermique</span>
-        </div>
-        {formatted.maxTemp7d !== null ? (
-          <p className="text-lg font-bold text-white tabular-nums tracking-tight">
-            {formatted.maxTemp7d} <span className="text-xs font-normal text-slate-400">°C</span>
+          {formatted.wxUnavailable ? (
+            <div className="pt-0.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/10 text-xs font-mono font-semibold text-slate-300">
+                N/A
+              </span>
+            </div>
+          ) : (
+            <p className="text-lg font-bold text-white tabular-nums tracking-tight">
+              <AnimatedNumber value={formatted.netBalance} decimals={1} signed durationMs={480} />{' '}
+              <span className="text-xs font-normal text-slate-400">mm</span>
+            </p>
+          )}
+          <p className="text-[10px] text-slate-400 font-mono truncate">
+            {formatted.wxUnavailable ? 'Météo N/A' : `Pluie ${formatted.precip7d} − ET0 ${formatted.et07d}`}
           </p>
-        ) : (
-          <div className="pt-0.5">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/10 text-xs font-mono font-semibold text-slate-300">
-              N/A
-            </span>
-          </div>
-        )}
-        <p className="text-[10px] text-slate-400 font-mono truncate">Max 30j : {formatted.peakTemp30d}</p>
-      </div>
-
-      <div className="spatial-card rounded-xl p-3 space-y-1 min-w-0">
-        <div className="flex items-center gap-1.5 text-indigo-300 text-[11px] font-medium">
-          <MorphIcon icon={CloudRain} size={13} className="shrink-0" reducedMotion="user" />
-          <span className="truncate">Pluie 30j</span>
         </div>
-        <p className="text-lg font-bold text-white tabular-nums tracking-tight">
-          {formatted.precip30d} <span className="text-xs font-normal text-slate-400">mm</span>
-        </p>
-        <p className="text-[10px] text-slate-400 font-mono flex items-center gap-1 truncate">
-          <MorphIcon icon={Wind} size={10} className="shrink-0" reducedMotion="user" />
-          <span className="truncate">Vent {formatted.maxWind7d}</span>
-        </p>
-      </div>
+      </SpotlightCard>
+
+      <SpotlightCard tone="emerald" interactive={!isPhone} className="rounded-xl p-3 min-w-0">
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 text-emerald-400 text-[11px] font-medium">
+            <MorphIcon icon={Activity} size={13} className="shrink-0" reducedMotion="user" />
+            <span className="truncate">Sol Racinaire</span>
+          </div>
+          {formatted.rootNum === null ? (
+            isPhone ? (
+              <div className="pt-0.5">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/10 text-xs font-mono font-semibold text-slate-300">
+                  N/A
+                </span>
+              </div>
+            ) : (
+              <p className="text-lg font-bold text-white tabular-nums tracking-tight">N/A</p>
+            )
+          ) : (
+            <p className="text-lg font-bold text-white tabular-nums tracking-tight">
+              <AnimatedNumber value={formatted.rootNum} suffix="%" durationMs={480} />
+            </p>
+          )}
+          <p className="text-[10px] text-slate-400 font-mono truncate">SMAP Surf. {formatted.topPct}</p>
+        </div>
+      </SpotlightCard>
+
+      <SpotlightCard tone="amber" interactive={!isPhone} className="rounded-xl p-3 min-w-0">
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 text-amber-400 text-[11px] font-medium">
+            <MorphIcon icon={Flame} size={13} className="shrink-0" reducedMotion="user" />
+            <span className="truncate">Pic Thermique</span>
+          </div>
+          {formatted.maxTemp7dNum !== null ? (
+            <p className="text-lg font-bold text-white tabular-nums tracking-tight">
+              <AnimatedNumber value={formatted.maxTemp7dNum} decimals={1} durationMs={480} />{' '}
+              <span className="text-xs font-normal text-slate-400">°C</span>
+            </p>
+          ) : (
+            <div className="pt-0.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.07] border border-white/10 text-xs font-mono font-semibold text-slate-300">
+                N/A
+              </span>
+            </div>
+          )}
+          <p className="text-[10px] text-slate-400 font-mono truncate">Max 30j : {formatted.peakTemp30d}</p>
+        </div>
+      </SpotlightCard>
+
+      <SpotlightCard tone="indigo" interactive={!isPhone} className="rounded-xl p-3 min-w-0">
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 text-indigo-300 text-[11px] font-medium">
+            <MorphIcon icon={CloudRain} size={13} className="shrink-0" reducedMotion="user" />
+            <span className="truncate">Pluie 30j</span>
+          </div>
+          <p className="text-lg font-bold text-white tabular-nums tracking-tight">
+            <AnimatedNumber value={formatted.precip30d} decimals={1} durationMs={500} />{' '}
+            <span className="text-xs font-normal text-slate-400">mm</span>
+          </p>
+          <p className="text-[10px] text-slate-400 font-mono flex items-center gap-1 truncate">
+            <MorphIcon icon={Wind} size={10} className="shrink-0" reducedMotion="user" />
+            <span className="truncate">Vent {formatted.maxWind7d}</span>
+          </p>
+        </div>
+      </SpotlightCard>
     </div>
   );
 });
@@ -809,8 +864,10 @@ const RiskBreakdownCard = React.memo<{
 
 const WeatherNextForecastCard = React.memo<{
   series: WeatherNextData['series'];
+  warning?: string;
+  onRetry?: () => void;
   isPhone?: boolean;
-}>(({ series, isPhone = false }) => (
+}>(({ series, warning, onRetry, isPhone = false }) => (
   <div className={isPhone ? 'space-y-2' : 'spatial-card rounded-2xl p-3.5 space-y-2'}>
     {!isPhone && (
       <div className="flex items-center justify-between">
@@ -820,25 +877,43 @@ const WeatherNextForecastCard = React.memo<{
         <span className="text-[10px] font-mono text-slate-500">Pluie · Bilan</span>
       </div>
     )}
-    <div className="divide-y divide-white/[0.05]">
-      {series.map((d) => (
-        <div key={d.date} className="flex items-center justify-between text-[11px] py-2 gap-1">
-          <span className="font-mono text-slate-400 w-11 shrink-0">{d.date.slice(5)}</span>
-          <span className="text-slate-400 tabular-nums">
-            {d.temp_min_c ?? 'N/A'}° / <strong className="text-white font-semibold">{d.temp_max_c ?? 'N/A'}°</strong>
-          </span>
-          <span className="text-sky-300 font-mono w-14 text-right tabular-nums">{d.precip_mm} mm</span>
-          <span
-            className={`font-mono font-semibold w-16 text-right tabular-nums ${
-              d.water_balance_mm < -3 ? 'text-rose-400' : 'text-emerald-400'
-            }`}
+    {series.length === 0 ? (
+      <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 p-2.5 text-[11px] text-amber-100 flex items-center justify-between gap-2">
+        <span className="leading-snug">
+          {warning || 'Prévisions 7 jours temporairement indisponibles (Open-Meteo HTTP 429).'}
+        </span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="h-7 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[10.5px] font-semibold text-amber-100 inline-flex items-center gap-1 shrink-0"
           >
-            {d.water_balance_mm > 0 ? '+' : ''}
-            {d.water_balance_mm} mm
-          </span>
-        </div>
-      ))}
-    </div>
+            <MorphIcon icon={RefreshCw} size={11} reducedMotion="user" />
+            <span>Réessayer</span>
+          </button>
+        )}
+      </div>
+    ) : (
+      <div className="divide-y divide-white/[0.05]">
+        {series.map((d) => (
+          <div key={d.date} className="flex items-center justify-between text-[11px] py-2 gap-1">
+            <span className="font-mono text-slate-400 w-11 shrink-0">{d.date.slice(5)}</span>
+            <span className="text-slate-400 tabular-nums">
+              {d.temp_min_c ?? 'N/A'}° / <strong className="text-white font-semibold">{d.temp_max_c ?? 'N/A'}°</strong>
+            </span>
+            <span className="text-sky-300 font-mono w-14 text-right tabular-nums">{d.precip_mm} mm</span>
+            <span
+              className={`font-mono font-semibold w-16 text-right tabular-nums ${
+                d.water_balance_mm < -3 ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
+              {d.water_balance_mm > 0 ? '+' : ''}
+              {d.water_balance_mm} mm
+            </span>
+          </div>
+        ))}
+      </div>
+    )}
   </div>
 ));
 
@@ -925,6 +1000,8 @@ const SavedZonesCard = React.memo<{
 
 interface Props {
   data: AnalysisResponse | null;
+  analysisError?: string | null;
+  onRetryAnalysis?: () => void;
   activeSpectralIndex?: string;
   spectralTile?: LiveSpectralTile | null;
   compareMode?: boolean;
@@ -944,12 +1021,15 @@ interface Props {
   onOpenMap?: () => void;
   onUseGps?: () => void;
   gpsBusy?: boolean;
+  loading?: boolean;
   isPhone?: boolean;
 }
 
 export const TelemetryView: React.FC<Props> = React.memo(
   ({
     data,
+    analysisError = null,
+    onRetryAnalysis,
     activeSpectralIndex,
     spectralTile,
     compareMode,
@@ -969,11 +1049,45 @@ export const TelemetryView: React.FC<Props> = React.memo(
     onOpenMap,
     onUseGps,
     gpsBusy = false,
+    loading = false,
     isPhone = false,
   }) => {
+    if (!data && loading) {
+      return <TelemetrySkeleton compact={isPhone} />;
+    }
+
     if (!data) {
       return (
         <section aria-labelledby="empty-telemetry-heading" className="space-y-3.5">
+          {analysisError && (
+            <div
+              role="alert"
+              className="spatial-card rounded-2xl p-4 border border-rose-400/40 bg-rose-950/35 space-y-2.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <MorphIcon icon={AlertTriangle} size={16} className="text-rose-300 shrink-0 mt-0.5" reducedMotion="user" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-bold text-rose-100">
+                    Analyse temporairement indisponible
+                  </p>
+                  <p className="text-[11px] text-rose-200/90 leading-snug break-words">
+                    {analysisError}
+                  </p>
+                </div>
+              </div>
+              {onRetryAnalysis && (
+                <button
+                  type="button"
+                  onClick={onRetryAnalysis}
+                  className="w-full h-9 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/45 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <MorphIcon icon={RefreshCw} size={13} reducedMotion="user" />
+                  <span>Réessayer</span>
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="spatial-card rounded-2xl p-5 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center mx-auto text-sky-300">
               <MorphIcon icon={Gauge} size={22} strokeWidth={1.8} reducedMotion="user" />
@@ -1030,11 +1144,37 @@ export const TelemetryView: React.FC<Props> = React.memo(
       data.nasa_power.summary.latest_soil_wetness_root !== null
         ? `${Math.round(data.nasa_power.summary.latest_soil_wetness_root * 100)}%`
         : 'N/A';
+    const wxUnavailable = Boolean(data.weathernext.degraded && data.weathernext.series.length === 0);
     const net7d = data.weathernext.summary.net_water_balance_7d_mm;
-    const net7dBadge = `${net7d > 0 ? '+' : ''}${net7d} mm`;
+    const net7dBadge = wxUnavailable ? 'N/A' : `${net7d > 0 ? '+' : ''}${net7d} mm`;
 
     return (
       <section aria-labelledby="telemetry-heading" className={isPhone ? 'space-y-2.5' : 'space-y-3.5'}>
+        {data.weathernext.degraded && (
+          <div
+            role="status"
+            className="spatial-card rounded-2xl px-3.5 py-2.5 border border-amber-400/35 bg-amber-950/30 flex items-center justify-between gap-2.5"
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <MorphIcon icon={AlertTriangle} size={14} className="text-amber-300 shrink-0 mt-0.5" reducedMotion="user" />
+              <p className="text-[11px] text-amber-100 leading-snug">
+                {data.weathernext.warning ||
+                  'Météo Open-Meteo temporairement limitée (HTTP 429). Données NASA / MODIS / AlphaEarth actives.'}
+              </p>
+            </div>
+            {onRetryAnalysis && (
+              <button
+                type="button"
+                onClick={onRetryAnalysis}
+                className="h-7 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-[10.5px] font-semibold text-amber-100 inline-flex items-center gap-1 shrink-0"
+              >
+                <MorphIcon icon={RefreshCw} size={11} reducedMotion="user" />
+                <span>Réessayer</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <RiskHeroCard
           data={data}
           activeSpectralIndex={activeSpectralIndex}
@@ -1062,8 +1202,12 @@ export const TelemetryView: React.FC<Props> = React.memo(
             >
               <React.Suspense
                 fallback={
-                  <div className="h-[180px] flex items-center justify-center text-xs text-slate-400">
-                    Chargement du graphique spectral...
+                  <div className="h-[180px] p-2 space-y-2.5" aria-label="Chargement du graphique spectral">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="h-3 w-32 rounded aq-shimmer" />
+                      <div className="h-3 w-14 rounded aq-shimmer" />
+                    </div>
+                    <div className="h-[132px] w-full rounded-xl aq-shimmer" />
                   </div>
                 }
               >
@@ -1097,7 +1241,12 @@ export const TelemetryView: React.FC<Props> = React.memo(
               subtitle="Températures, pluie & bilan quotidien"
               badge={net7dBadge}
             >
-              <WeatherNextForecastCard series={data.weathernext.series} isPhone />
+              <WeatherNextForecastCard
+                series={data.weathernext.series}
+                warning={data.weathernext.warning}
+                onRetry={onRetryAnalysis}
+                isPhone
+              />
             </MobileTelemetryAccordion>
 
             <EarthScienceCards
@@ -1111,8 +1260,15 @@ export const TelemetryView: React.FC<Props> = React.memo(
           <>
             <React.Suspense
               fallback={
-                <div className="spatial-card rounded-2xl p-4 h-[250px] flex items-center justify-center text-xs text-slate-400">
-                  Chargement du graphique spectral...
+                <div
+                  className="spatial-card rounded-2xl p-4 h-[220px] space-y-3"
+                  aria-label="Chargement du graphique spectral"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-3.5 w-40 rounded aq-shimmer" />
+                    <div className="h-3.5 w-16 rounded aq-shimmer" />
+                  </div>
+                  <div className="h-[152px] w-full rounded-xl aq-shimmer" />
                 </div>
               }
             >
@@ -1125,7 +1281,11 @@ export const TelemetryView: React.FC<Props> = React.memo(
             </React.Suspense>
             <SmapHistoryChart nasaPower={data.nasa_power} />
             <RiskBreakdownCard factors={data.risk.factors} />
-            <WeatherNextForecastCard series={data.weathernext.series} />
+            <WeatherNextForecastCard
+              series={data.weathernext.series}
+              warning={data.weathernext.warning}
+              onRetry={onRetryAnalysis}
+            />
             <EarthScienceCards
               profile={data.earth_science}
               elevationM={data.weathernext.elevation_m}

@@ -82,6 +82,8 @@ export interface WeatherNextData {
   source: string;
   timezone: string;
   elevation_m: number | null;
+  degraded?: boolean;
+  warning?: string;
   current?: WeatherCurrent;
   alerts?: WeatherAlert[];
   summary: {
@@ -113,6 +115,47 @@ export interface AlphaEarthData {
   lst_tile_url: string;
   status_message: string;
   gee_editor_script: string;
+}
+
+export type AlphaEarthAnalysisMode = 'rgb' | 'drift' | 'similarity';
+
+export interface AlphaEarthDimensionStat {
+  band: string;
+  value: number;
+}
+
+export interface AlphaEarthVectorSummary {
+  values64: number[];
+  l2Norm: number;
+  topDimensions: AlphaEarthDimensionStat[];
+  validBandCount: number;
+}
+
+export interface AlphaEarthDriftClassification {
+  level: 'stable' | 'moderate' | 'high' | 'critical' | 'unavailable';
+  label: string;
+  summary: string;
+}
+
+export interface AlphaEarthLiveResult {
+  ok: true;
+  mode: AlphaEarthAnalysisMode;
+  dataset_id: string;
+  project_id: string;
+  auth_mode: 'oauth' | 'service_account' | 'public_open_data';
+  latency_ms: number;
+  center: { lat: number; lon: number };
+  year_start: number;
+  year_end: number;
+  radius_m: number;
+  bands: [string, string, string];
+  tile_url: string;
+  mean_cosine_drift: number | null;
+  p90_cosine_drift: number | null;
+  similarity_mean: number | null;
+  drift_classification: AlphaEarthDriftClassification;
+  vector_summary: AlphaEarthVectorSummary;
+  gee_execution: GeeExecutionResult;
 }
 
 export interface GemmaAdvisorData {

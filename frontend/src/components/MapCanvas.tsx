@@ -44,6 +44,7 @@ import {
   renderSoilHeatmapToDataUrl,
   SOIL_HEATMAP_GRADIENT,
 } from '../utils/soilHeatmap';
+import { appendTileLiteParam } from '../utils/networkProfile';
 
 export const BASEMAPS: Record<BasemapId, { label: string; url: string; attribution: string }> = {
   apple4k: {
@@ -53,7 +54,7 @@ export const BASEMAPS: Record<BasemapId, { label: string; url: string; attributi
   },
   sentinel2: {
     label: 'Sentinel-2',
-    url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg',
+    url: 'https://{s}.tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg',
     attribution: 'EOX Sentinel-2 Cloudless',
   },
   esri: {
@@ -63,8 +64,8 @@ export const BASEMAPS: Record<BasemapId, { label: string; url: string; attributi
   },
   dark: {
     label: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: 'CartoDB Dark Matter',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Esri Dark Gray Canvas',
   },
   osm: {
     label: 'Topo / OSM',
@@ -148,8 +149,8 @@ const MapLegendCard = React.memo<{
         <LiquidGlassSurface
           cornerRadius={22}
           bezelWidth={16}
-          displacementScale={22}
-          aberrationIntensity={1.5}
+          tone="clear"
+          interactive
           className="inline-flex"
           contentClassName="p-0"
         >
@@ -215,10 +216,9 @@ const MapLegendCard = React.memo<{
 
   return (
     <LiquidGlassSurface
-      cornerRadius={18}
+      cornerRadius={20}
       bezelWidth={20}
-      displacementScale={28}
-      aberrationIntensity={1.8}
+      tone="regular"
       className={`pointer-events-auto phi-enter-up ${
         isPhone ? 'w-[min(320px,calc(100vw-24px))]' : 'w-[min(296px,calc(100vw-20px))]'
       }`}
@@ -394,7 +394,15 @@ const MapControlsBar = React.memo<{
         onClick={() => onChangeViewMode(viewMode === '3d' ? '2d' : '3d')}
         aria-pressed={viewMode === '3d'}
         aria-label={viewMode === '3d' ? 'Revenir à la carte 2D' : 'Activer le Globe 3D et le relief DEM'}
-        icon={<MorphIcon icon={Globe} size={12} className={viewMode === '3d' ? 'text-white' : 'text-sky-400'} reducedMotion="user" />}
+        icon={
+          <MorphIcon
+            icon={viewMode === '3d' ? Map : Globe}
+            size={12}
+            spring="smooth"
+            className={viewMode === '3d' ? 'text-white' : 'text-sky-400'}
+            reducedMotion="user"
+          />
+        }
         className="aq-glisse-btn"
       >
         {viewMode === '3d' ? 'Globe 3D' : '3D'}
@@ -417,7 +425,7 @@ const MapControlsBar = React.memo<{
             aria-expanded={onOpenBasemapPicker ? undefined : mobileBasemapOpen}
             aria-haspopup={onOpenBasemapPicker ? 'dialog' : 'menu'}
             aria-label="Changer le fond cartographique"
-            icon={<MorphIcon icon={basemapIcon} size={12} className="text-sky-400" reducedMotion="user" />}
+            icon={<MorphIcon icon={basemapIcon} size={12} spring="smooth" className="text-sky-400" reducedMotion="user" />}
             className="aq-glisse-btn"
           >
             <span className="inline-flex items-center gap-1">
@@ -425,6 +433,7 @@ const MapControlsBar = React.memo<{
               <MorphIcon
                 icon={ChevronUp}
                 size={11}
+                spring="snappy"
                 className={`text-slate-300 phi-transition ${mobileBasemapOpen ? 'rotate-180' : ''}`}
                 reducedMotion="user"
               />
@@ -514,6 +523,7 @@ interface Props {
   compareRightLoading: boolean;
   onSelectLocation: (lat: number, lon: number, name?: string) => void;
   onMapCenterChange?: (lat: number, lon: number) => void;
+  onMapInteractionChange?: (interacting: boolean) => void;
   dockOpen: boolean;
   deviceShell: DeviceShell;
   viewportMode: ViewportMode;
@@ -534,6 +544,10 @@ interface Props {
   phoneTilt3D?: boolean;
   phoneResetNorthSeq?: number;
   phoneRecenterSeq?: number;
+  phoneOverlayBottomPx?: number;
+  phonePanDropPx?: number;
+  phoneMapInteracting?: boolean;
+  lowBandwidth?: boolean;
 }
 
 type ZoomTier = 'world' | 'mid' | 'hires8' | 's2';
@@ -627,6 +641,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
   compareRightLoading,
   onSelectLocation,
   onMapCenterChange,
+  onMapInteractionChange,
   dockOpen,
   deviceShell,
   viewportMode,
@@ -646,6 +661,10 @@ export const MapCanvas: React.FC<Props> = React.memo(({
   phoneTilt3D,
   phoneResetNorthSeq = 0,
   phoneRecenterSeq = 0,
+  phoneOverlayBottomPx = 68,
+  phonePanDropPx = 54,
+  phoneMapInteracting = false,
+  lowBandwidth = false,
 }) => {
   const isGlobe3D = viewMode === '3d';
   const isGoogleMaps = basemap === 'google' && !isGlobe3D;
@@ -717,6 +736,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
   const lastFlownCoordsKeyRef = useRef<string | null>(null);
   const onSelectRef = useRef(onSelectLocation);
   const onCenterRef = useRef(onMapCenterChange);
+  const onInteractionRef = useRef(onMapInteractionChange);
   const selectedCoordsRef = useRef(selectedCoords);
   const isCompareActiveRef = useRef(isCompareActive);
   const isZoneScopeRef = useRef(isZoneScope);
@@ -724,10 +744,65 @@ export const MapCanvas: React.FC<Props> = React.memo(({
 
   onSelectRef.current = onSelectLocation;
   onCenterRef.current = onMapCenterChange;
+  onInteractionRef.current = onMapInteractionChange;
   selectedCoordsRef.current = selectedCoords;
   isCompareActiveRef.current = isCompareActive;
   isZoneScopeRef.current = isZoneScope;
   zoneRadiusMRef.current = Math.max(analysis?.location.radius_m ?? 2000, 2200);
+
+  const mapInteractingRef = useRef(false);
+  const mapSettleTimerRef = useRef<number | null>(null);
+  const stagePointerStartRef = useRef<{ x: number; y: number; id: number } | null>(null);
+
+  const beginMapInteraction = useCallback(() => {
+    if (mapSettleTimerRef.current !== null) {
+      window.clearTimeout(mapSettleTimerRef.current);
+      mapSettleTimerRef.current = null;
+    }
+    if (!mapInteractingRef.current) {
+      mapInteractingRef.current = true;
+      onInteractionRef.current?.(true);
+    }
+  }, []);
+
+  const scheduleEndMapInteraction = useCallback((delayMs = 850) => {
+    if (mapSettleTimerRef.current !== null) {
+      window.clearTimeout(mapSettleTimerRef.current);
+    }
+    mapSettleTimerRef.current = window.setTimeout(() => {
+      mapSettleTimerRef.current = null;
+      if (mapInteractingRef.current) {
+        mapInteractingRef.current = false;
+        onInteractionRef.current?.(false);
+      }
+    }, delayMs);
+  }, []);
+
+  const resetMapInteractionImmediate = useCallback(() => {
+    if (mapSettleTimerRef.current !== null) {
+      window.clearTimeout(mapSettleTimerRef.current);
+      mapSettleTimerRef.current = null;
+    }
+    stagePointerStartRef.current = null;
+    if (mapInteractingRef.current) {
+      mapInteractingRef.current = false;
+      onInteractionRef.current?.(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (deviceShell !== 'phone' || sheetDetent !== 'compact') {
+      resetMapInteractionImmediate();
+    }
+  }, [deviceShell, sheetDetent, resetMapInteractionImmediate]);
+
+  useEffect(() => {
+    return () => {
+      if (mapSettleTimerRef.current !== null) {
+        window.clearTimeout(mapSettleTimerRef.current);
+      }
+    };
+  }, []);
 
   // Apply GPU-composited clip-path polygons to Left & Right Leaflet tile layers and circular Zone mask on pane
   const applySplitClip = useCallback(() => {
@@ -827,16 +902,29 @@ export const MapCanvas: React.FC<Props> = React.memo(({
     scopePane.style.zIndex = '420';
     scopePane.style.pointerEvents = 'none';
 
-    baseLayerRef.current = L.tileLayer(BASEMAPS.esri.url, {
+    const initialBaseLayer = L.tileLayer(BASEMAPS.esri.url, {
       attribution: BASEMAPS.esri.attribution,
       maxZoom: 18,
       maxNativeZoom: 18,
       detectRetina: false,
-      updateWhenIdle: true,
+      updateWhenIdle: false,
       updateWhenZooming: false,
-      updateInterval: 250,
-      keepBuffer: 0,
+      updateInterval: 150,
+      keepBuffer: 2,
     }).addTo(map);
+    initialBaseLayer.on('tileerror', (ev: L.TileErrorEvent) => {
+      const tile = ev.tile as HTMLImageElement | undefined;
+      if (!tile?.dataset || !tile.src) return;
+      const attempt = Number(tile.dataset.aqBaseRetry || '0');
+      if (attempt >= 2) return;
+      tile.dataset.aqBaseRetry = String(attempt + 1);
+      const cleanSrc = tile.src.replace(/([?&])_br=\d+/g, '').replace(/[?&]$/, '');
+      window.setTimeout(() => {
+        if (!tile.isConnected) return;
+        tile.src = `${cleanSrc}${cleanSrc.includes('?') ? '&' : '?'}_br=${attempt + 1}`;
+      }, attempt === 0 ? 350 : 900);
+    });
+    baseLayerRef.current = initialBaseLayer;
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       const wrapped = e.latlng.wrap();
@@ -880,7 +968,14 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       }
     });
 
+    map.on('dragstart', beginMapInteraction);
+    map.on('drag', beginMapInteraction);
+    map.on('dragend', () => scheduleEndMapInteraction(850));
+
     map.on('moveend', () => {
+      if (mapInteractingRef.current) {
+        scheduleEndMapInteraction(850);
+      }
       if (!isLeafletContainerReady(map)) return;
       const c = map.getCenter().wrap();
       if (!Number.isFinite(c.lat) || !Number.isFinite(c.lng)) return;
@@ -890,6 +985,9 @@ export const MapCanvas: React.FC<Props> = React.memo(({
     });
 
     map.on('zoomend', () => {
+      if (mapInteractingRef.current) {
+        scheduleEndMapInteraction(850);
+      }
       const z = map.getZoom();
       if (!Number.isFinite(z)) return;
       const rounded = Math.round(z);
@@ -908,7 +1006,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [beginMapInteraction, scheduleEndMapInteraction]);
 
   const safeInvalidateSize = useCallback(() => {
     const map = mapRef.current;
@@ -966,7 +1064,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
         // If Apple 4K layer is already mounted, update signed URLs in place without flicker
         if (appleActiveOnLayerRef.current && baseLayerRef.current) {
           baseLayerRef.current.setUrl(appleToken.satelliteUrl);
-          if (appleToken.hybridUrl) {
+          if (appleToken.hybridUrl && !lowBandwidth) {
             if (baseHybridLayerRef.current) {
               baseHybridLayerRef.current.setUrl(appleToken.hybridUrl);
             } else {
@@ -984,6 +1082,8 @@ export const MapCanvas: React.FC<Props> = React.memo(({
                 keepBuffer: 1,
               }).addTo(map);
             }
+          } else {
+            clearHybrid();
           }
           return;
         }
@@ -996,19 +1096,19 @@ export const MapCanvas: React.FC<Props> = React.memo(({
           tileSize: 512,
           zoomOffset: -1,
           minZoom: 2,
-          maxNativeZoom: 19,
+          maxNativeZoom: lowBandwidth ? 15 : 19,
           maxZoom: 22,
           crossOrigin: true,
           className: 'aq-apple-4k-tiles',
           zIndex: 1,
           updateWhenIdle: true,
           updateWhenZooming: false,
-          keepBuffer: 1,
+          keepBuffer: lowBandwidth ? 0 : 1,
         }).addTo(map);
         baseLayerRef.current.bringToBack();
         appleActiveOnLayerRef.current = true;
 
-        if (appleToken.hybridUrl) {
+        if (appleToken.hybridUrl && !lowBandwidth) {
           baseHybridLayerRef.current = L.tileLayer(appleToken.hybridUrl, {
             attribution: '',
             tileSize: 512,
@@ -1031,7 +1131,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
           baseLayerRef.current = L.tileLayer(BASEMAPS.esri.url, {
             attribution: BASEMAPS.esri.attribution,
             maxZoom: 18,
-            maxNativeZoom: 18,
+            maxNativeZoom: lowBandwidth ? 14 : 18,
             detectRetina: false,
             updateWhenIdle: true,
             updateWhenZooming: false,
@@ -1051,23 +1151,64 @@ export const MapCanvas: React.FC<Props> = React.memo(({
     clearHybrid();
     if (baseLayerRef.current) baseLayerRef.current.remove();
     const cfg = BASEMAPS[basemap];
-    if (!cfg.url) return;
-    baseLayerRef.current = L.tileLayer(cfg.url, {
+    const nextBaseLayer = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: 18,
-      maxNativeZoom: basemap === 'sentinel2' ? 13 : 18,
+      maxNativeZoom:
+        basemap === 'sentinel2'
+          ? lowBandwidth
+            ? 11
+            : 13
+          : basemap === 'dark'
+          ? lowBandwidth
+            ? 14
+            : 16
+          : lowBandwidth
+          ? 15
+          : 18,
       detectRetina: false,
-      updateWhenIdle: true,
+      updateWhenIdle: lowBandwidth,
       updateWhenZooming: false,
-      updateInterval: 250,
-      keepBuffer: 0,
+      updateInterval: lowBandwidth ? 300 : 150,
+      keepBuffer: lowBandwidth ? 0 : 2,
+      ...(basemap === 'sentinel2'
+        ? {
+            subdomains: 'abcd',
+            bounds: [
+              [-85.0511, -180],
+              [85.0511, 180],
+            ] as L.LatLngBoundsExpression,
+          }
+        : {}),
     }).addTo(map);
+    nextBaseLayer.on('tileerror', (ev: L.TileErrorEvent) => {
+      const tile = ev.tile as HTMLImageElement | undefined;
+      if (!tile?.dataset || !tile.src) return;
+      const attempt = Number(tile.dataset.aqBaseRetry || '0');
+      if (attempt >= (lowBandwidth ? 4 : 2)) return;
+      tile.dataset.aqBaseRetry = String(attempt + 1);
+      const cleanSrc = tile.src.replace(/([?&])_br=\d+/g, '').replace(/[?&]$/, '');
+      const retryUrl = `${cleanSrc}${cleanSrc.includes('?') ? '&' : '?'}_br=${attempt + 1}`;
+      window.setTimeout(() => {
+        if (!tile.isConnected) return;
+        tile.onload = () => {
+          tile.classList.add('leaflet-tile-loaded');
+          tile.style.visibility = 'inherit';
+          tile.style.opacity = '1';
+        };
+        tile.onerror = () => {
+          nextBaseLayer.fire('tileerror', { tile, coords: ev.coords, error: new Error('Basemap retry failed') });
+        };
+        tile.src = retryUrl;
+      }, attempt === 0 ? 450 : 1100);
+    });
+    baseLayerRef.current = nextBaseLayer;
     baseLayerRef.current.bringToBack();
     const timer = window.setTimeout(safeInvalidateSize, 60);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [basemap, appleToken.satelliteUrl, appleToken.hybridUrl, safeInvalidateSize]);
+  }, [basemap, appleToken.satelliteUrl, appleToken.hybridUrl, lowBandwidth, safeInvalidateSize]);
 
   // Keep Leaflet tile grid synchronized whenever shell mode, 2D/3D viewMode, or Golden Ratio split changes
   useEffect(() => {
@@ -1274,22 +1415,40 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       layer.on('loading', () => {
         setTilesLoading(true);
         if (loadTimeout !== null) window.clearTimeout(loadTimeout);
-        loadTimeout = window.setTimeout(() => setTilesLoading(false), 6000);
+        loadTimeout = window.setTimeout(() => setTilesLoading(false), 7500);
       });
       layer.on('load', () => {
         if (loadTimeout !== null) window.clearTimeout(loadTimeout);
         setTilesLoading(false);
+        applySplitClip();
       });
       layer.on('tileerror', (ev: L.TileErrorEvent) => {
         const tile = ev.tile as HTMLImageElement | undefined;
-        if (tile && tile.dataset && !tile.dataset.aqRetried && tile.src) {
-          tile.dataset.aqRetried = '1';
-          const origSrc = tile.src;
-          window.setTimeout(() => {
-            if (!tile.isConnected) return;
-            tile.src = `${origSrc}${origSrc.includes('?') ? '&' : '?'}_r=1`;
-          }, 700);
-          return;
+        if (tile && tile.dataset && tile.src) {
+          const attempt = Number(tile.dataset.aqRetryCount || '0');
+          if (attempt < 8) {
+            tile.dataset.aqRetryCount = String(attempt + 1);
+            const cleanSrc = tile.src.replace(/([?&])_r=\d+/g, '').replace(/[?&]$/, '');
+            const retryDelays = [600, 1200, 2200, 3500, 5000, 6500, 8000, 10000];
+            const delayMs = retryDelays[attempt] + Math.round(Math.random() * 250);
+            const retryUrl = `${cleanSrc}${cleanSrc.includes('?') ? '&' : '?'}_r=${attempt + 1}`;
+            window.setTimeout(() => {
+              if (!tile.isConnected) return;
+              // Leaflet replaces tile.onload/onerror with Util.falseFn on first error, which leaves
+              // retried tiles permanently invisible (missing .leaflet-tile-loaded) and blocks retry #2+.
+              tile.onload = () => {
+                tile.classList.add('leaflet-tile-loaded');
+                tile.style.visibility = 'inherit';
+                tile.style.opacity = '1';
+                applySplitClip();
+              };
+              tile.onerror = () => {
+                layer.fire('tileerror', { tile, coords: ev.coords, error: new Error('Tile retry failed') });
+              };
+              tile.src = retryUrl;
+            }, delayMs);
+            return;
+          }
         }
         errHits += 1;
         if (errHits === 4) {
@@ -1343,7 +1502,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
           .replace(/%7Bz%7D/gi, '{z}')
           .replace(/%7Bx%7D/gi, '{x}')
           .replace(/%7By%7D/gi, '{y}');
-        return `/api/tiles/pc?url=${encoded}`;
+        return appendTileLiteParam(`/api/tiles/pc?url=${encoded}`, lowBandwidth);
       };
 
       // Tier 2 (z=2..8 via server pyramid at z=3..4 + scaled z=2, native MODIS z=5..8; or z=5..8 when GIBS world tier exists)
@@ -1354,7 +1513,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
           opacity: 1,
           minZoom: hasWorld ? 5 : 2,
           minNativeZoom: hasWorld ? 5 : 3,
-          maxNativeZoom: 8,
+          maxNativeZoom: lowBandwidth ? 7 : 8,
           maxZoom: hasHiRes ? 8 : 18,
           updateWhenIdle: true,
           updateWhenZooming: false,
@@ -1364,7 +1523,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
         overlayBaseLayerRef.current = midLayer;
       }
 
-      // Tier 1 (z=8/9..18): Planetary Computer Sentinel-2 L2A (10m), Sentinel-1 SAR (10m), Landsat 8/9 TIR (30m) or DEM/LULC
+      // Tier 1 (z=6/7/9..18): Planetary Computer Sentinel-2 L2A (10m), Sentinel-1 SAR (10m), Landsat 8/9 TIR (30m) or DEM/LULC
       const isPcHiRes = Boolean(
         hiResUrl && hiResUrl.startsWith('https://planetarycomputer.microsoft.com/api/data/v1/')
       );
@@ -1380,20 +1539,26 @@ export const MapCanvas: React.FC<Props> = React.memo(({
           : hasWorld
           ? Math.max(5, overlayConfig.minZoom ?? 5)
           : overlayConfig.minZoom ?? (isPcHiRes ? 6 : 2);
+      // When no coarse MODIS/GIBS tier exists beneath this high-res mosaic, let Leaflet scale
+      // 1 zoom level further out from minNativeZoom (e.g. z=7 for S2 Red-Edge, z=5 for S1/Landsat).
+      const canScaleOutOneLevel = !hasMid && !hasWorld && isMosaicHiRes && hiResMinZoom > 2;
       if (hiResUrl) {
         const primaryLayer = L.tileLayer(toProxySafeTileUrl(hiResUrl), {
           pane: 'spectralScopePane',
           zIndex: 3,
           opacity: 1,
-          minZoom: hiResMinZoom,
+          minZoom: canScaleOutOneLevel ? Math.max(2, hiResMinZoom - 1) : hiResMinZoom,
+          ...(canScaleOutOneLevel ? { minNativeZoom: hiResMinZoom } : {}),
           maxNativeZoom: isMosaicHiRes
+            ? Math.min(overlayConfig.maxNativeZoom, lowBandwidth ? 11 : 13)
+            : lowBandwidth
             ? Math.min(overlayConfig.maxNativeZoom, 13)
             : overlayConfig.maxNativeZoom,
           maxZoom: 18,
           detectRetina: false,
           updateWhenIdle: true,
           updateWhenZooming: false,
-          keepBuffer: 0,
+          keepBuffer: lowBandwidth ? 0 : 1,
           ...(!isMosaicHiRes && overlayConfig.bounds ? { bounds: overlayConfig.bounds } : {}),
         }).addTo(map);
         attachErrorTracker(primaryLayer);
@@ -1404,21 +1569,26 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       const safeDirectUrl = overlayConfig.url.startsWith(
         'https://planetarycomputer.microsoft.com/api/data/v1/'
       )
-        ? `/api/tiles/pc?url=${encodeURIComponent(overlayConfig.url)
-            .replace(/%7Bz%7D/gi, '{z}')
-            .replace(/%7Bx%7D/gi, '{x}')
-            .replace(/%7By%7D/gi, '{y}')}`
+        ? appendTileLiteParam(
+            `/api/tiles/pc?url=${encodeURIComponent(overlayConfig.url)
+              .replace(/%7Bz%7D/gi, '{z}')
+              .replace(/%7Bx%7D/gi, '{x}')
+              .replace(/%7By%7D/gi, '{y}')}`,
+            lowBandwidth
+          )
         : overlayConfig.url;
       const layer = L.tileLayer(safeDirectUrl, {
         pane: isTieredScopePane ? 'spectralScopePane' : 'overlayPane',
         opacity: isTieredScopePane ? 1 : opacity,
         minZoom: spectralScope === 'zone' ? 2 : (overlayConfig.minZoom ?? 2),
-        maxNativeZoom: overlayConfig.maxNativeZoom,
+        maxNativeZoom: lowBandwidth
+          ? Math.min(overlayConfig.maxNativeZoom, 12)
+          : overlayConfig.maxNativeZoom,
         maxZoom: 22,
         detectRetina: false,
         updateWhenIdle: true,
         updateWhenZooming: false,
-        keepBuffer: 0,
+        keepBuffer: lowBandwidth ? 0 : 1,
         ...(overlayConfig.bounds ? { bounds: overlayConfig.bounds } : {}),
       }).addTo(map);
       attachErrorTracker(layer);
@@ -1429,7 +1599,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
     return () => {
       if (loadTimeout !== null) window.clearTimeout(loadTimeout);
     };
-  }, [overlayConfig, overlayMode, applySplitClip, isBiDateActive]);
+  }, [overlayConfig, overlayMode, applySplitClip, isBiDateActive, lowBandwidth]);
 
   // Mount Secondary (Right) Spectral Compare Layer — Fast Single-Scene Core + Global Pyramid
   useEffect(() => {
@@ -1453,6 +1623,36 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       compareRightLayerRef.current = null;
     }
 
+    const attachRightErrorTracker = (layer: L.TileLayer) => {
+      layer.on('load', () => {
+        applySplitClip();
+      });
+      layer.on('tileerror', (ev: L.TileErrorEvent) => {
+        const tile = ev.tile as HTMLImageElement | undefined;
+        if (!tile?.dataset || !tile.src) return;
+        const attempt = Number(tile.dataset.aqRetryCount || '0');
+        if (attempt >= 8) return;
+        tile.dataset.aqRetryCount = String(attempt + 1);
+        const cleanSrc = tile.src.replace(/([?&])_r=\d+/g, '').replace(/[?&]$/, '');
+        const retryDelays = [600, 1200, 2200, 3500, 5000, 6500, 8000, 10000];
+        const delayMs = retryDelays[attempt] + Math.round(Math.random() * 250);
+        const retryUrl = `${cleanSrc}${cleanSrc.includes('?') ? '&' : '?'}_r=${attempt + 1}`;
+        window.setTimeout(() => {
+          if (!tile.isConnected) return;
+          tile.onload = () => {
+            tile.classList.add('leaflet-tile-loaded');
+            tile.style.visibility = 'inherit';
+            tile.style.opacity = '1';
+            applySplitClip();
+          };
+          tile.onerror = () => {
+            layer.fire('tileerror', { tile, coords: ev.coords, error: new Error('Tile retry failed') });
+          };
+          tile.src = retryUrl;
+        }, delayMs);
+      });
+    };
+
     const hasGlobalRight = Boolean(
       compareRightConfig.mosaicUrl || compareRightConfig.globalMidUrl || compareRightConfig.globalWorldUrl
     );
@@ -1464,7 +1664,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       const hasHiResRight = Boolean(hiResRightUrl);
 
       if (hasWorld && compareRightConfig.globalWorldUrl) {
-        compareRightWorldLayerRef.current = L.tileLayer(compareRightConfig.globalWorldUrl, {
+        const rightWorldLayer = L.tileLayer(compareRightConfig.globalWorldUrl, {
           pane: 'spectralScopePane',
           zIndex: 4,
           opacity: 1,
@@ -1473,8 +1673,10 @@ export const MapCanvas: React.FC<Props> = React.memo(({
           maxZoom: hasMid || hasHiResRight ? 4 : 18,
           updateWhenIdle: true,
           updateWhenZooming: false,
-          keepBuffer: 0,
+          keepBuffer: 1,
         }).addTo(map);
+        attachRightErrorTracker(rightWorldLayer);
+        compareRightWorldLayerRef.current = rightWorldLayer;
       }
 
       const toProxySafeRightUrl = (rawUrl: string): string => {
@@ -1485,76 +1687,106 @@ export const MapCanvas: React.FC<Props> = React.memo(({
           .replace(/%7Bz%7D/gi, '{z}')
           .replace(/%7Bx%7D/gi, '{x}')
           .replace(/%7By%7D/gi, '{y}');
-        return `/api/tiles/pc?url=${encoded}`;
+        return appendTileLiteParam(`/api/tiles/pc?url=${encoded}`, lowBandwidth);
       };
 
       if (hasMid && compareRightConfig.globalMidUrl) {
-        compareRightBaseLayerRef.current = L.tileLayer(toProxySafeRightUrl(compareRightConfig.globalMidUrl), {
+        const rightMidLayer = L.tileLayer(toProxySafeRightUrl(compareRightConfig.globalMidUrl), {
           pane: 'spectralScopePane',
           zIndex: 5,
           opacity: 1,
           minZoom: hasWorld ? 5 : 2,
           minNativeZoom: hasWorld ? 5 : 3,
-          maxNativeZoom: 8,
+          maxNativeZoom: lowBandwidth ? 7 : 8,
           maxZoom: hasHiResRight ? 8 : 18,
           updateWhenIdle: true,
           updateWhenZooming: false,
           keepBuffer: 0,
         }).addTo(map);
+        attachRightErrorTracker(rightMidLayer);
+        compareRightBaseLayerRef.current = rightMidLayer;
       }
 
       const hiResMinZoom =
         isMosaicRight
-          ? !hasMid && compareRightConfig.minZoom && compareRightConfig.minZoom < 9
+          ? !hasMid && !hasWorld && compareRightConfig.minZoom && compareRightConfig.minZoom < 9
             ? compareRightConfig.minZoom
+            : !hasMid && hasWorld
+            ? Math.max(5, compareRightConfig.minZoom ?? 5)
             : 9
           : hasMid
           ? 9
           : hasWorld
-          ? 5
+          ? Math.max(5, compareRightConfig.minZoom ?? 5)
           : compareRightConfig.minZoom ?? 2;
+      const canScaleOutRight = !hasMid && !hasWorld && isMosaicRight && hiResMinZoom > 2;
       if (hiResRightUrl) {
-        compareRightLayerRef.current = L.tileLayer(toProxySafeRightUrl(hiResRightUrl), {
+        const rightPrimaryLayer = L.tileLayer(toProxySafeRightUrl(hiResRightUrl), {
           pane: 'spectralScopePane',
           zIndex: 6,
           opacity: 1,
-          minZoom: hiResMinZoom,
-          maxNativeZoom: isMosaicRight ? 13 : compareRightConfig.maxNativeZoom,
+          minZoom: canScaleOutRight ? Math.max(2, hiResMinZoom - 1) : hiResMinZoom,
+          ...(canScaleOutRight ? { minNativeZoom: hiResMinZoom } : {}),
+          maxNativeZoom: isMosaicRight
+            ? lowBandwidth
+              ? 11
+              : 13
+            : lowBandwidth
+            ? Math.min(compareRightConfig.maxNativeZoom, 13)
+            : compareRightConfig.maxNativeZoom,
           maxZoom: 18,
           detectRetina: false,
           updateWhenIdle: true,
           updateWhenZooming: false,
-          keepBuffer: 0,
+          keepBuffer: lowBandwidth ? 0 : 1,
           ...(!isMosaicRight && compareRightConfig.bounds
             ? { bounds: compareRightConfig.bounds }
             : {}),
         }).addTo(map);
+        attachRightErrorTracker(rightPrimaryLayer);
+        compareRightLayerRef.current = rightPrimaryLayer;
       }
       applySplitClip();
+      const rafClip = window.requestAnimationFrame(applySplitClip);
+      return () => {
+        window.cancelAnimationFrame(rafClip);
+      };
     } else if (compareRightConfig.url) {
       const safeRightDirect = compareRightConfig.url.startsWith(
         'https://planetarycomputer.microsoft.com/api/data/v1/'
       )
-        ? `/api/tiles/pc?url=${encodeURIComponent(compareRightConfig.url)
-            .replace(/%7Bz%7D/gi, '{z}')
-            .replace(/%7Bx%7D/gi, '{x}')
-            .replace(/%7By%7D/gi, '{y}')}`
+        ? appendTileLiteParam(
+            `/api/tiles/pc?url=${encodeURIComponent(compareRightConfig.url)
+              .replace(/%7Bz%7D/gi, '{z}')
+              .replace(/%7Bx%7D/gi, '{x}')
+              .replace(/%7By%7D/gi, '{y}')}`,
+            lowBandwidth
+          )
         : compareRightConfig.url;
       const layer = L.tileLayer(safeRightDirect, {
         pane: 'spectralScopePane',
         zIndex: 6,
         opacity: 1,
-        maxNativeZoom: compareRightConfig.maxNativeZoom,
+        minZoom: spectralScope === 'zone' ? 2 : (compareRightConfig.minZoom ?? 2),
+        maxNativeZoom: lowBandwidth
+          ? Math.min(compareRightConfig.maxNativeZoom, 12)
+          : compareRightConfig.maxNativeZoom,
         maxZoom: 18,
+        detectRetina: false,
         updateWhenIdle: true,
         updateWhenZooming: false,
-        keepBuffer: 1,
+        keepBuffer: lowBandwidth ? 0 : 1,
         ...(compareRightConfig.bounds ? { bounds: compareRightConfig.bounds } : {}),
       }).addTo(map);
+      attachRightErrorTracker(layer);
       compareRightLayerRef.current = layer;
       applySplitClip();
+      const rafClip = window.requestAnimationFrame(applySplitClip);
+      return () => {
+        window.cancelAnimationFrame(rafClip);
+      };
     }
-  }, [compareRightConfig, applySplitClip]);
+  }, [compareRightConfig, spectralScope, applySplitClip, lowBandwidth]);
 
   // Keep split-screen and zone-scope layer clipping synchronized with every pan, zoom, and resize frame
   useEffect(() => {
@@ -1571,6 +1803,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       });
     };
     map.on('move', onMapTransform);
+    map.on('moveend', onMapTransform);
     map.on('zoom', onMapTransform);
     map.on('zoomend', onMapTransform);
     map.on('viewreset', onMapTransform);
@@ -1582,6 +1815,7 @@ export const MapCanvas: React.FC<Props> = React.memo(({
         clipRafRef.current = null;
       }
       map.off('move', onMapTransform);
+      map.off('moveend', onMapTransform);
       map.off('zoom', onMapTransform);
       map.off('zoomend', onMapTransform);
       map.off('viewreset', onMapTransform);
@@ -1996,8 +2230,12 @@ export const MapCanvas: React.FC<Props> = React.memo(({
         spectralScope === 'map' &&
         zoomTier === 'world' &&
         Boolean(spectralTile.global_world_tile_url?.includes('MODIS_Aqua_L3_NDVI_Monthly'));
+      const visibleMinZoom =
+        !hasWorld && !hasMid && Boolean(spectralTile.mosaic_tile_url) && effectiveMinZoom > 2
+          ? Math.max(2, effectiveMinZoom - 1)
+          : effectiveMinZoom;
       const belowSensorFloor =
-        spectralScope === 'map' && !hasWorld && !hasMid && currentZoom < effectiveMinZoom;
+        spectralScope === 'map' && !hasWorld && !hasMid && currentZoom < visibleMinZoom;
 
       const tierSubtitle =
         belowSensorFloor
@@ -2182,117 +2420,187 @@ export const MapCanvas: React.FC<Props> = React.memo(({
     deviceShell === 'desktop' ? 'top-[68px] left-3' : 'top-[62px] left-2.5';
 
   const compareLabelTopClass =
-    deviceShell === 'desktop' ? 'top-[74px]' : 'top-[68px]';
+    deviceShell === 'desktop' ? 'top-[122px]' : 'top-[116px]';
+
+  const handleMapStagePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (deviceShell !== 'phone' || sheetDetent !== 'compact') return;
+      if ((e.target as HTMLElement)?.closest('button, [role="slider"]')) return;
+      stagePointerStartRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    },
+    [deviceShell, sheetDetent]
+  );
+
+  const handleMapStagePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (deviceShell !== 'phone' || sheetDetent !== 'compact') return;
+      const start = stagePointerStartRef.current;
+      if (!start || start.id !== e.pointerId) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 6) {
+        beginMapInteraction();
+      }
+    },
+    [deviceShell, sheetDetent, beginMapInteraction]
+  );
+
+  const handleMapStagePointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (stagePointerStartRef.current?.id === e.pointerId) {
+        stagePointerStartRef.current = null;
+      }
+      if (mapInteractingRef.current) {
+        scheduleEndMapInteraction(850);
+      }
+    },
+    [scheduleEndMapInteraction]
+  );
+
+  const handleMapStageTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (deviceShell !== 'phone' || sheetDetent !== 'compact') return;
+      if (e.touches.length >= 2) {
+        beginMapInteraction();
+      }
+    },
+    [deviceShell, sheetDetent, beginMapInteraction]
+  );
+
+  const handleMapStageTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (e.touches.length === 0 && mapInteractingRef.current) {
+        scheduleEndMapInteraction(850);
+      }
+    },
+    [scheduleEndMapInteraction]
+  );
+
+  const handleMapStageWheel = useCallback(() => {
+    if (deviceShell !== 'phone' || sheetDetent !== 'compact') return;
+    beginMapInteraction();
+    scheduleEndMapInteraction(850);
+  }, [deviceShell, sheetDetent, beginMapInteraction, scheduleEndMapInteraction]);
 
   return (
     <>
-      {/* Full-Bleed Leaflet Satellite Canvas (exact 100% viewport bounds — zero overdraw) */}
       <div
-        ref={stageRef}
-        className={`absolute inset-0 z-0 overflow-hidden bg-[#050811] ${isGoogleMaps || isGlobe3D ? 'hidden' : ''}`}
+        className="absolute inset-0 z-0"
+        onPointerDownCapture={handleMapStagePointerDown}
+        onPointerMoveCapture={handleMapStagePointerMove}
+        onPointerUpCapture={handleMapStagePointerUp}
+        onPointerCancelCapture={handleMapStagePointerUp}
+        onTouchStartCapture={handleMapStageTouchStart}
+        onTouchEndCapture={handleMapStageTouchEnd}
+        onWheelCapture={handleMapStageWheel}
       >
+        {/* Full-Bleed Leaflet Satellite Canvas (exact 100% viewport bounds — zero overdraw) */}
         <div
-          ref={containerRef}
-          className="w-full h-full cursor-crosshair"
-          aria-label="Carte satellite mondiale interactive — cliquez pour analyser un point"
-        />
-      </div>
-
-      {/* Full-Bleed WebGL 3D Globe & DEM Terrain Canvas (lazy-loaded only when 3D mode is active) */}
-      {isGlobe3D && (
-        <React.Suspense
-          fallback={
-            <div className="absolute inset-0 z-0 bg-[#040812] flex items-center justify-center text-xs text-sky-300">
-              Chargement du Globe 3D &amp; relief DEM...
-            </div>
-          }
+          ref={stageRef}
+          className={`absolute inset-0 z-0 overflow-hidden bg-[#050811] ${isGoogleMaps || isGlobe3D ? 'hidden' : ''}`}
         >
-          <Globe3DLayer
-            basemap={basemap}
-            appleSatelliteUrl={appleToken.satelliteUrl}
-            appleHybridUrl={appleToken.hybridUrl}
-            overlayMode={overlayMode}
-            overlayConfig={overlayConfig}
-            opacity={opacity}
-            initialCenter={(() => {
-              if (
-                overlayMode === 'gee' &&
-                geeExecution?.center &&
-                Number.isFinite(geeExecution.center.lat) &&
-                Number.isFinite(geeExecution.center.lon)
-              ) {
-                return geeExecution.center;
-              }
-              if (
-                selectedCoords &&
-                Number.isFinite(selectedCoords.lat) &&
-                Number.isFinite(selectedCoords.lon)
-              ) {
-                return { lat: selectedCoords.lat, lon: selectedCoords.lon };
-              }
-              if (mapRef.current) {
-                try {
-                  const c = mapRef.current.getCenter();
-                  if (Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
-                    return { lat: c.lat, lon: c.lng };
-                  }
-                } catch {
-                  // Fallback to default coordinates
-                }
-              }
-              return { lat: 31, lon: -6 };
-            })()}
-            initialZoom={(() => {
-              if (overlayMode === 'gee' && geeExecution?.enable_3d_globe && Number.isFinite(geeExecution.zoom)) {
-                return Math.max(9, Math.min(12, geeExecution.zoom));
-              }
-              if (mapRef.current) {
-                const z = mapRef.current.getZoom();
-                if (Number.isFinite(z)) return z;
-              }
-              return 5;
-            })()}
-            selectedCoords={selectedCoords}
-            geeExecution={geeExecution}
-            geeExecSeq={geeExecSeq}
-            onSelectLocation={onSelectLocation}
-            onMapCenterChange={onMapCenterChange}
-            onZoomChange={(z) => {
-              setCurrentZoom(Math.round(z));
-              setZoomTier(zoomToTier(z));
-            }}
-            recenterSeq={gmapsRecenterSeq}
-            topOffsetClass={gmapsTopOffset}
-            hideFloatingControls={isPhone}
-            externalTerrainEnabled={isPhone ? phoneTerrain3D : undefined}
-            externalIsTilted={isPhone ? phoneTilt3D : undefined}
-            resetNorthSeq={isPhone ? phoneResetNorthSeq : 0}
+          <div
+            ref={containerRef}
+            className="w-full h-full cursor-crosshair"
+            aria-label="Carte satellite mondiale interactive — cliquez pour analyser un point"
           />
-        </React.Suspense>
-      )}
+        </div>
 
-      {/* Full-Bleed Google Maps Platform Canvas (lazy-loaded only when selected, supports all spectral/GEE overlays natively) */}
-      {isGoogleMaps && (
-        <React.Suspense fallback={null}>
-          <GoogleMapsLayer
-            selectedCoords={selectedCoords}
-            analysis={analysis}
-            savedAnalyses={savedAnalyses}
-            overlayMode={overlayMode}
-            overlayConfig={overlayConfig}
-            opacity={opacity}
-            onSelectLocation={onSelectLocation}
-            onMapCenterChange={onMapCenterChange}
-            onZoomChange={(z) => {
-              setCurrentZoom(Math.round(z));
-              setZoomTier(zoomToTier(z));
-            }}
-            topOffsetClass={gmapsTopOffset}
-            zoomCommand={{ delta: 0, seq: 0 }}
-            recenterSeq={gmapsRecenterSeq}
-          />
-        </React.Suspense>
-      )}
+        {/* Full-Bleed WebGL 3D Globe & DEM Terrain Canvas (lazy-loaded only when 3D mode is active) */}
+        {isGlobe3D && (
+          <React.Suspense
+            fallback={
+              <div className="absolute inset-0 z-0 bg-[#040812] flex items-center justify-center text-xs text-sky-300">
+                Chargement du Globe 3D &amp; relief DEM...
+              </div>
+            }
+          >
+            <Globe3DLayer
+              basemap={basemap}
+              appleSatelliteUrl={appleToken.satelliteUrl}
+              appleHybridUrl={appleToken.hybridUrl}
+              overlayMode={overlayMode}
+              overlayConfig={overlayConfig}
+              opacity={opacity}
+              lowBandwidth={lowBandwidth}
+              initialCenter={(() => {
+                if (
+                  overlayMode === 'gee' &&
+                  geeExecution?.center &&
+                  Number.isFinite(geeExecution.center.lat) &&
+                  Number.isFinite(geeExecution.center.lon)
+                ) {
+                  return geeExecution.center;
+                }
+                if (
+                  selectedCoords &&
+                  Number.isFinite(selectedCoords.lat) &&
+                  Number.isFinite(selectedCoords.lon)
+                ) {
+                  return { lat: selectedCoords.lat, lon: selectedCoords.lon };
+                }
+                if (mapRef.current) {
+                  try {
+                    const c = mapRef.current.getCenter();
+                    if (Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+                      return { lat: c.lat, lon: c.lng };
+                    }
+                  } catch {
+                    // Fallback to default coordinates
+                  }
+                }
+                return { lat: 31, lon: -6 };
+              })()}
+              initialZoom={(() => {
+                if (overlayMode === 'gee' && geeExecution?.enable_3d_globe && Number.isFinite(geeExecution.zoom)) {
+                  return Math.max(9, Math.min(12, geeExecution.zoom));
+                }
+                if (mapRef.current) {
+                  const z = mapRef.current.getZoom();
+                  if (Number.isFinite(z)) return z;
+                }
+                return 5;
+              })()}
+              selectedCoords={selectedCoords}
+              geeExecution={geeExecution}
+              geeExecSeq={geeExecSeq}
+              onSelectLocation={onSelectLocation}
+              onMapCenterChange={onMapCenterChange}
+              onZoomChange={(z) => {
+                setCurrentZoom(Math.round(z));
+                setZoomTier(zoomToTier(z));
+              }}
+              recenterSeq={gmapsRecenterSeq}
+              topOffsetClass={gmapsTopOffset}
+              hideFloatingControls={isPhone}
+              externalTerrainEnabled={isPhone ? phoneTerrain3D : undefined}
+              externalIsTilted={isPhone ? phoneTilt3D : undefined}
+              resetNorthSeq={isPhone ? phoneResetNorthSeq : 0}
+            />
+          </React.Suspense>
+        )}
+
+        {/* Full-Bleed Google Maps Platform Canvas (lazy-loaded only when selected, supports all spectral/GEE overlays natively) */}
+        {isGoogleMaps && (
+          <React.Suspense fallback={null}>
+            <GoogleMapsLayer
+              selectedCoords={selectedCoords}
+              analysis={analysis}
+              savedAnalyses={savedAnalyses}
+              overlayMode={overlayMode}
+              overlayConfig={overlayConfig}
+              opacity={opacity}
+              onSelectLocation={onSelectLocation}
+              onMapCenterChange={onMapCenterChange}
+              onZoomChange={(z) => {
+                setCurrentZoom(Math.round(z));
+                setZoomTier(zoomToTier(z));
+              }}
+              topOffsetClass={gmapsTopOffset}
+              zoomCommand={{ delta: 0, seq: 0 }}
+              recenterSeq={gmapsRecenterSeq}
+            />
+          </React.Suspense>
+        )}
+      </div>
 
       {/* Floating Liquid Glass AOI Polygon & Rectangle Toolbar (desktop/tablet always; phone only while actively drawing) */}
       {!isGoogleMaps && !isGlobe3D && (!isPhone || aoiDrawMode !== 'none') && (
@@ -2421,11 +2729,30 @@ export const MapCanvas: React.FC<Props> = React.memo(({
       {/* Bottom-Left Floating Map Controls & Active Legend HUD */}
       <div
         aria-hidden={shouldHideHud}
-        style={isPhone ? { bottom: 'calc(90px + env(safe-area-inset-bottom))' } : undefined}
+        style={
+          isPhone
+            ? {
+                bottom: `calc(${phoneOverlayBottomPx}px + env(safe-area-inset-bottom))`,
+                transform: shouldHideHud
+                  ? 'translate3d(0, 12px, 0)'
+                  : phoneMapInteracting && !phoneLegendExpanded
+                  ? `translate3d(0, ${phonePanDropPx}px, 0)`
+                  : 'translate3d(0, 0, 0)',
+              }
+            : undefined
+        }
         className={`absolute left-3 ${
           isPhone && phoneLegendExpanded ? 'z-[35]' : 'z-[25]'
-        } flex flex-col gap-phi-2 pointer-events-none phi-panel-transition ${hudBottomClass} ${
-          shouldHideHud ? 'opacity-0 translate-y-3 invisible' : 'opacity-100 translate-y-0 visible'
+        } flex flex-col gap-phi-2 pointer-events-none ${
+          isPhone ? 'aq-phone-bar-transition' : 'phi-panel-transition'
+        } ${hudBottomClass} ${
+          shouldHideHud
+            ? isPhone
+              ? 'opacity-0 invisible'
+              : 'opacity-0 translate-y-3 invisible'
+            : isPhone
+            ? 'opacity-100 visible'
+            : 'opacity-100 translate-y-0 visible'
         }`}
       >
         <MapLegendCard

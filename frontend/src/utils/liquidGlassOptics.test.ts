@@ -4,13 +4,15 @@ import {
   buildChromaticFilterConfig,
   computeDisplacementMapBuffer,
   computeSnellRefractionMagnitude,
+  computeSpecularHighlightBuffer,
   convexBezelHeight,
   quantizeSurfaceSize,
+  resolveLiquidGlassOpticalPreset,
   roundedBoxNormal,
   roundedBoxSdf,
 } from './liquidGlassOptics.ts';
 
-describe('liquidGlassOptics — Pure SDF & Snell Refraction Math', () => {
+describe('liquidGlassOptics — Pure SDF, Snell Refraction & Fresnel Specular Math', () => {
   it('computes exact rounded-box SDF (negative inside, 0 on edge, positive outside)', () => {
     const halfW = 100;
     const halfH = 50;
@@ -51,8 +53,8 @@ describe('liquidGlassOptics — Pure SDF & Snell Refraction Math', () => {
     assert.equal(computeSnellRefractionMagnitude(bezel + 20, bezel), 0);
     assert.equal(computeSnellRefractionMagnitude(-1, bezel), 0);
 
-    const edgeRefraction = computeSnellRefractionMagnitude(3, bezel);
-    assert.ok(edgeRefraction > 0.1, 'strong optical bending near outer bezel');
+    const edgeRefraction = computeSnellRefractionMagnitude(2.5, bezel);
+    assert.ok(edgeRefraction > 0.15, 'strong optical bending near outer bezel');
     assert.ok(edgeRefraction <= 1, 'clamped to unit range');
   });
 
@@ -74,21 +76,67 @@ describe('liquidGlassOptics — Pure SDF & Snell Refraction Math', () => {
     assert.equal(buf.data[centerIdx + 2], 128);
     assert.equal(buf.data[centerIdx + 3], 255);
 
-    // Left bezel (x=3, y=30) pulls inward (+x -> R > 128); right bezel (x=116, y=30) pulls inward (-x -> R < 128)
-    const leftIdx = (30 * 120 + 3) * 4;
-    const rightIdx = (30 * 120 + 116) * 4;
+    // Left bezel pulls inward (+x -> R > 128); right bezel pulls inward (-x -> R < 128)
+    const leftIdx = (30 * 120 + 2) * 4;
+    const rightIdx = (30 * 120 + 117) * 4;
     assert.ok(buf.data[leftIdx] > 140, `expected left bezel R > 140, got ${buf.data[leftIdx]}`);
     assert.ok(buf.data[rightIdx] < 116, `expected right bezel R < 116, got ${buf.data[rightIdx]}`);
   });
 
+  it('generates dual-light Fresnel specular caustic rim with transparent interior', () => {
+    const spec = computeSpecularHighlightBuffer({
+      width: 120,
+      height: 60,
+      cornerRadius: 16,
+      bezelWidth: 16,
+    });
+
+    assert.equal(spec.data.length, 120 * 60 * 4);
+    assert.ok(spec.peakAlpha > 140, `expected crisp specular rim alpha > 140, got ${spec.peakAlpha}`);
+
+    // Center must stay strictly transparent so text is never washed out
+    const centerIdx = (30 * 120 + 60) * 4;
+    assert.equal(spec.data[centerIdx + 3], 0);
+
+    // Top-left rim catches bright studio key light; top-right neutral edge is dimmer
+    const topEdgeIdx = (1 * 120 + 60) * 4;
+    const bottomEdgeIdx = (58 * 120 + 60) * 4;
+    assert.ok(
+      spec.data[topEdgeIdx + 3] > spec.data[bottomEdgeIdx + 3],
+      'top key-light edge should shine brighter than bottom bounce edge'
+    );
+    assert.ok(
+      spec.data[bottomEdgeIdx + 3] > 20,
+      'bottom-right caustic bounce should still illuminate lower rim'
+    );
+  });
+
   it('builds valid chromatic aberration R/G/B channel dispersion parameters', () => {
-    const cfg = buildChromaticFilterConfig(28, 2);
+    const cfg = buildChromaticFilterConfig(30, 2);
     assert.ok(cfg.redScale > cfg.greenScale);
     assert.ok(cfg.greenScale > cfg.blueScale);
-    assert.equal(cfg.greenScale, 28);
+    assert.equal(cfg.greenScale, 30);
     assert.ok(cfg.redMatrix.startsWith('1 0 0'));
     assert.ok(cfg.greenMatrix.includes('0 1 0'));
     assert.ok(cfg.blueMatrix.includes('0 0 1'));
+  });
+
+  it('resolves optical presets for clear/regular/elevated tones and disables refraction in lite tier', () => {
+    const clearPreset = resolveLiquidGlassOpticalPreset({ tone: 'clear', perfTier: 'high' });
+    const elevatedPreset = resolveLiquidGlassOpticalPreset({ tone: 'elevated', perfTier: 'high' });
+    const litePreset = resolveLiquidGlassOpticalPreset({ tone: 'regular', perfTier: 'lite' });
+    const reducedPreset = resolveLiquidGlassOpticalPreset({
+      tone: 'regular',
+      perfTier: 'high',
+      reducedMotion: true,
+    });
+
+    assert.equal(clearPreset.enableRefraction, true);
+    assert.ok(clearPreset.backdropBlurPx < elevatedPreset.backdropBlurPx);
+    assert.ok(clearPreset.saturation >= 1.9);
+    assert.equal(litePreset.enableRefraction, false);
+    assert.equal(litePreset.displacementScale, 0);
+    assert.ok(reducedPreset.displacementScale < clearPreset.displacementScale);
   });
 
   it('quantizes container sizes into stable buckets to avoid ResizeObserver thrashing', () => {

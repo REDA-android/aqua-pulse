@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Button } from 'glisse';
 import { Compass, Mountain, RotateCw } from 'lucide-react';
 import { BasemapId, GeeExecutionResult, MapOverlayMode } from '../types';
+import { appendTileLiteParam } from '../utils/networkProfile';
 
 if (typeof window !== 'undefined' && typeof maplibreWorkerUrl === 'string') {
   maplibregl.setWorkerUrl(maplibreWorkerUrl);
@@ -40,6 +41,7 @@ interface Props {
   externalTerrainEnabled?: boolean;
   externalIsTilted?: boolean;
   resetNorthSeq?: number;
+  lowBandwidth?: boolean;
 }
 
 const TERRARIUM_DEM_TILES = [
@@ -59,16 +61,21 @@ function resolveGlobeBasemapTile(
   }
   if (basemap === 'sentinel2') {
     return {
-      tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'],
+      tiles: [
+        'https://a.tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg',
+        'https://b.tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg',
+        'https://c.tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg',
+        'https://d.tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg',
+      ],
       tileSize: 256,
       maxzoom: 13,
     };
   }
   if (basemap === 'dark') {
     return {
-      tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'],
       tileSize: 256,
-      maxzoom: 18,
+      maxzoom: 16,
     };
   }
   if (basemap === 'osm') {
@@ -95,7 +102,7 @@ const OVERLAY_LAYER_IDS = [
  * Rewrites Planetary Computer TiTiler templates to the same-origin proxy so WebGL
  * raster fetches never trigger CORS AJAXError when ocean/nodata tiles return 404.
  */
-function toGlobeSafeTileUrl(tileUrl: string): string {
+function toGlobeSafeTileUrl(tileUrl: string, lowBandwidth = false): string {
   if (!tileUrl.startsWith('https://planetarycomputer.microsoft.com/api/data/v1/')) {
     return tileUrl;
   }
@@ -103,7 +110,7 @@ function toGlobeSafeTileUrl(tileUrl: string): string {
     .replace(/%7Bz%7D/gi, '{z}')
     .replace(/%7Bx%7D/gi, '{x}')
     .replace(/%7By%7D/gi, '{y}');
-  return `/api/tiles/pc?url=${encoded}`;
+  return appendTileLiteParam(`/api/tiles/pc?url=${encoded}`, lowBandwidth);
 }
 
 export const Globe3DLayer: React.FC<Props> = ({
@@ -127,6 +134,7 @@ export const Globe3DLayer: React.FC<Props> = ({
   externalTerrainEnabled,
   externalIsTilted,
   resetNorthSeq = 0,
+  lowBandwidth = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -314,7 +322,7 @@ export const Globe3DLayer: React.FC<Props> = ({
         },
         beforeId
       );
-      if (basemap === 'apple4k' && appleHybridUrl) {
+      if (basemap === 'apple4k' && appleHybridUrl && !lowBandwidth) {
         map.addSource('aq-basemap-hybrid', {
           type: 'raster',
           tiles: [appleHybridUrl],
@@ -333,7 +341,7 @@ export const Globe3DLayer: React.FC<Props> = ({
     } catch {
       // Ignore transient style update errors
     }
-  }, [basemap, appleSatelliteUrl, appleHybridUrl, styleLoaded]);
+  }, [basemap, appleSatelliteUrl, appleHybridUrl, lowBandwidth, styleLoaded]);
 
   // Sync 3D Terrain Exaggeration toggle (register DEM source lazily on first enable)
   useEffect(() => {
@@ -386,13 +394,14 @@ export const Globe3DLayer: React.FC<Props> = ({
       tileUrl: string,
       minzoom: number,
       maxzoom: number,
-      sourceMaxZoom: number
+      sourceMaxZoom: number,
+      sourceMinZoom: number = minzoom
     ) => {
       map.addSource(id, {
         type: 'raster',
-        tiles: [toGlobeSafeTileUrl(tileUrl)],
+        tiles: [toGlobeSafeTileUrl(tileUrl, lowBandwidth)],
         tileSize: 256,
-        minzoom,
+        minzoom: sourceMinZoom,
         maxzoom: sourceMaxZoom,
       });
       map.addLayer({
@@ -419,7 +428,8 @@ export const Globe3DLayer: React.FC<Props> = ({
             overlayConfig.globalMidUrl,
             hasWorld ? 5 : 2,
             hiResUrl && overlayMode !== 'ndvi' ? 9 : 19,
-            8
+            lowBandwidth ? 7 : 8,
+            hasWorld ? 5 : 3
           );
         }
         let hiResMinZ = 9;
@@ -444,7 +454,7 @@ export const Globe3DLayer: React.FC<Props> = ({
             hiResUrl,
             hiResMinZ,
             19,
-            Math.min(overlayConfig.maxNativeZoom, 13)
+            Math.min(overlayConfig.maxNativeZoom, lowBandwidth ? 11 : 13)
           );
         }
         const effectiveFloor = hasWorld || hasMid ? 2 : hiResMinZ;
@@ -461,7 +471,7 @@ export const Globe3DLayer: React.FC<Props> = ({
           overlayConfig.url,
           minZ,
           19,
-          Math.min(overlayConfig.maxNativeZoom, 13)
+          Math.min(overlayConfig.maxNativeZoom, lowBandwidth ? 11 : 13)
         );
         if (map.getZoom() < minZ) {
           map.easeTo({ zoom: minZ, duration: 450 });
@@ -470,7 +480,7 @@ export const Globe3DLayer: React.FC<Props> = ({
     } catch {
       // Ignore transient style error
     }
-  }, [overlayMode, overlayConfig, styleLoaded]);
+  }, [overlayMode, overlayConfig, lowBandwidth, styleLoaded]);
 
   // Smooth opacity updates without rebuilding sources
   useEffect(() => {

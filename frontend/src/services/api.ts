@@ -1,5 +1,7 @@
 import {
   AdductSummaryResponse,
+  AlphaEarthAnalysisMode,
+  AlphaEarthLiveResult,
   AnalysisResponse,
   AppleMapsTokenResponse,
   CatalogStats,
@@ -32,35 +34,37 @@ import { ClientTtlCache } from './clientCache';
 
 const analysisCache = new ClientTtlCache<AnalysisResponse>({
   namespace: 'analysis',
-  ttlMs: 10 * 60 * 1000, // 10 min
-  maxEntries: 12,
-  persistSession: false,
+  ttlMs: 15 * 60 * 1000, // 15 min fresh, 7d offline stale fallback
+  maxEntries: 10,
+  persistLocal: true,
 });
 
 const spectralTileCache = new ClientTtlCache<LiveSpectralTile>({
   namespace: 'spectral_tile',
   ttlMs: 30 * 60 * 1000, // 30 min
-  maxEntries: 30,
-  persistSession: false,
+  maxEntries: 24,
+  persistLocal: true,
 });
 
 const geocodeCache = new ClientTtlCache<GeocodeResult[]>({
   namespace: 'geocode',
-  ttlMs: 15 * 60 * 1000, // 15 min
+  ttlMs: 30 * 60 * 1000, // 30 min
   maxEntries: 25,
+  persistLocal: true,
 });
 
 const catalogStatsCache = new ClientTtlCache<CatalogStats>({
   namespace: 'catalog_stats',
   ttlMs: 60 * 60 * 1000, // 60 min
   maxEntries: 1,
+  persistLocal: true,
 });
 
 const earthScienceCache = new ClientTtlCache<EarthScienceProfile>({
   namespace: 'earth_science',
   ttlMs: 30 * 60 * 1000, // 30 min
-  maxEntries: 15,
-  persistSession: false,
+  maxEntries: 10,
+  persistLocal: true,
 });
 
 const soilHeatmapCache = new ClientTtlCache<SoilMoistureHeatmapData>({
@@ -145,7 +149,12 @@ async function parseJsonResponse<T>(res: Response, fallbackMessage: string): Pro
   }
 
   if (!res.ok) {
-    const detail = parsed && typeof parsed.detail === 'string' ? parsed.detail : null;
+    const detail =
+      parsed && typeof parsed.detail === 'string'
+        ? parsed.detail
+        : parsed && typeof parsed.error === 'string'
+        ? parsed.error
+        : null;
     throw new Error(detail || `${fallbackMessage} (${res.status})`);
   }
 
@@ -175,24 +184,45 @@ export async function geocodePlace(query: string): Promise<GeocodeResult[]> {
   });
 }
 
-export async function runHydricAnalysis(params: {
-  latitude: number;
-  longitude: number;
-  place_name?: string;
-  radius_m?: number;
-  spectral_index?: string;
-  threshold?: number;
-  skip_gemma?: boolean;
-}): Promise<AnalysisResponse> {
-  const key = analysisCacheKey(params);
-  return analysisCache.getOrFetch(key, async () => {
+export async function runHydricAnalysis(
+  params: {
+    latitude: number;
+    longitude: number;
+    place_name?: string;
+    radius_m?: number;
+    spectral_index?: string;
+    threshold?: number;
+    skip_gemma?: boolean;
+    projectId?: string | null;
+    accessToken?: string | null;
+  },
+  forceRefresh = false
+): Promise<AnalysisResponse> {
+  const { accessToken, projectId, ...bodyParams } = params;
+  const key = `${analysisCacheKey(bodyParams)}${accessToken ? ':gee' : ''}`;
+  if (forceRefresh) {
+    analysisCache.delete(key);
+  }
+  const data = await analysisCache.getOrFetch(key, async () => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    if (projectId) {
+      headers['X-GEE-Project'] = projectId;
+    }
     const res = await fetch('/api/analyze', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      headers,
+      body: JSON.stringify(bodyParams),
     });
     return parseJsonResponse<AnalysisResponse>(res, 'Erreur serveur lors de l’analyse');
   });
+  if (data.weathernext?.degraded) {
+    // Do not lock degraded Open-Meteo responses in client cache so Retry always hits live API
+    analysisCache.delete(key);
+  }
+  return data;
 }
 
 export async function fetchGemmaBrief(params: {
@@ -358,6 +388,46 @@ export async function verifyGeeCloudConnection(params: {
   return parseJsonResponse<GeeCloudVerifyResponse>(
     res,
     'Impossible de vérifier la connexion Google Earth Engine Cloud'
+  );
+}
+
+export async function fetchAlphaEarthLive(params: {
+  mode: AlphaEarthAnalysisMode;
+  latitude: number;
+  longitude: number;
+  yearStart?: number;
+  yearEnd?: number;
+  radiusM?: number;
+  bands?: [string, string, string];
+  projectId?: string | null;
+  accessToken?: string | null;
+}): Promise<AlphaEarthLiveResult> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (params.accessToken) {
+    headers.Authorization = `Bearer ${params.accessToken}`;
+  }
+  if (params.projectId) {
+    headers['X-GEE-Project'] = params.projectId;
+  }
+  const res = await fetch('/api/alphaearth/analyze', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      mode: params.mode,
+      latitude: params.latitude,
+      longitude: params.longitude,
+      yearStart: params.yearStart,
+      yearEnd: params.yearEnd,
+      radiusM: params.radiusM,
+      bands: params.bands,
+      projectId: params.projectId,
+    }),
+  });
+  return parseJsonResponse<AlphaEarthLiveResult>(
+    res,
+    'Erreur lors du calcul AlphaEarth Foundations 64D'
   );
 }
 

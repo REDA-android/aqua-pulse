@@ -3,7 +3,6 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
-  signInWithPopup,
   User,
   UserCredential,
 } from 'firebase/auth';
@@ -48,15 +47,15 @@ import {
 } from './firestoreValidation';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const FIREBASE_AUTH_PROJECT_ID = firebaseConfig.projectId;
+const FIRESTORE_DATABASE_ID =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-aquapulse-6fbc37ed-39bb-46e8-bb42-87a148f2b6d0';
+export const db = getFirestore(app, FIRESTORE_DATABASE_ID);
 export const auth = getAuth(app);
+// Standard Firebase sign-in (profile/email only — no restricted Earth Engine OAuth scope)
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope('https://www.googleapis.com/auth/earthengine');
-
-// Dedicated Google Auth provider requesting official Google Earth Engine API scope
-const geeGoogleProvider = new GoogleAuthProvider();
-geeGoogleProvider.addScope('https://www.googleapis.com/auth/earthengine');
-geeGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // Strictly in-memory OAuth access token cache (never stored in localStorage or sessionStorage)
 let cachedGeeAccessToken: string | null = null;
@@ -97,18 +96,103 @@ onAuthStateChanged(auth, (user) => {
   }
 });
 
+const CUSTOM_GEE_OAUTH_CLIENT_ID =
+  typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEE_OAUTH_CLIENT_ID
+    ? String(import.meta.env.VITE_GEE_OAUTH_CLIENT_ID).trim()
+    : '';
+
+let gisScriptPromise: Promise<void> | null = null;
+
+function loadGoogleIdentityServices(): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error('Google Identity Services indisponible hors navigateur.'));
+  }
+  const win = window as Window & { google?: { accounts?: { oauth2?: unknown } } };
+  if (win.google?.accounts?.oauth2) {
+    return Promise.resolve();
+  }
+  if (!gisScriptPromise) {
+    gisScriptPromise = new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector<HTMLScriptElement>(
+        'script[src="https://accounts.google.com/gsi/client"]'
+      );
+      if (existing) {
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error('Chargement Google Identity échoué.')), {
+          once: true,
+        });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        gisScriptPromise = null;
+        reject(new Error('Impossible de charger Google Identity Services.'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return gisScriptPromise;
+}
+
+async function requestGeeTokenViaCustomClientId(clientId: string): Promise<string> {
+  await loadGoogleIdentityServices();
+  const oauth2 = (window as any)?.google?.accounts?.oauth2;
+  if (!oauth2?.initTokenClient) {
+    throw new Error('Client OAuth Google Identity Services indisponible.');
+  }
+  return new Promise<string>((resolve, reject) => {
+    const tokenClient = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'https://www.googleapis.com/auth/earthengine',
+      prompt: 'select_account',
+      callback: (response: { access_token?: string; error?: string; error_description?: string }) => {
+        if (response?.error) {
+          reject(
+            new Error(
+              response.error_description ||
+                `Autorisation OAuth Earth Engine refusée (${response.error}).`
+            )
+          );
+          return;
+        }
+        if (!response?.access_token) {
+          reject(new Error("Aucun jeton OAuth Earth Engine renvoyé par Google."));
+          return;
+        }
+        resolve(response.access_token);
+      },
+      error_callback: (err: { type?: string; message?: string }) => {
+        if (err?.type === 'popup_closed') {
+          reject(Object.assign(new Error('Popup OAuth fermée.'), { code: 'auth/popup-closed-by-user' }));
+          return;
+        }
+        reject(new Error(err?.message || 'Erreur lors de la fenêtre OAuth Google Earth Engine.'));
+      },
+    });
+    tokenClient.requestAccessToken();
+  });
+}
+
 export async function signInWithGoogleEarthEngine(): Promise<{
-  user: User;
+  user: User | null;
   accessToken: string;
 }> {
-  const result = await signInWithPopup(auth, geeGoogleProvider);
-  const accessToken = cacheGeeCredentialFromResult(result);
-  if (!accessToken) {
+  if (!CUSTOM_GEE_OAUTH_CLIENT_ID) {
     throw new Error(
-      "Impossible d'obtenir le jeton OAuth Google Earth Engine. Réessayez en autorisant l'accès Earth Engine."
+      'Mode public Open Data actif : aucune connexion Google Earth Engine requise.'
     );
   }
-  return { user: result.user, accessToken };
+  const accessToken = await requestGeeTokenViaCustomClientId(CUSTOM_GEE_OAUTH_CLIENT_ID);
+  setGeeAccessToken(accessToken);
+  return { user: auth.currentUser, accessToken };
+}
+
+export function hasCustomGeeOAuthClient(): boolean {
+  return Boolean(CUSTOM_GEE_OAUTH_CLIENT_ID);
 }
 
 export function getGeeAccessToken(): string | null {

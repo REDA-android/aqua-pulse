@@ -21,7 +21,45 @@ const STAC_SEARCH_URL = 'https://planetarycomputer.microsoft.com/api/stac/v1/sea
 const TITILER_ITEM_BASE = 'https://planetarycomputer.microsoft.com/api/data/v1/item';
 
 const timeSeriesCache = new TtlCache<MultiDateTimeSeriesResult>(20 * 60 * 1000, 80);
+const timeSeriesStaleCache = new TtlCache<MultiDateTimeSeriesResult>(24 * 60 * 60 * 1000, 120);
 const zonalStatsCache = new TtlCache<ZonalStatsResult>(15 * 60 * 1000, 60);
+const zonalStaleCache = new TtlCache<ZonalStatsResult>(24 * 60 * 60 * 1000, 120);
+const RETRYABLE_STAC_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+async function fetchStacWithRetry(
+  url: string,
+  init: RequestInit,
+  maxAttempts = 3,
+  timeoutMs = 15000
+): Promise<Response> {
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const resp = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (resp.ok) return resp;
+      if (RETRYABLE_STAC_STATUSES.has(resp.status) && attempt < maxAttempts - 1) {
+        const retryAfterSec = Number(resp.headers.get('retry-after'));
+        const delayMs =
+          Number.isFinite(retryAfterSec) && retryAfterSec > 0
+            ? Math.min(2500, retryAfterSec * 1000)
+            : 450 * 2 ** attempt + Math.round(Math.random() * 180);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (attempt < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
+        continue;
+      }
+    }
+  }
+  throw lastError ?? new Error('Planetary Computer temporairement indisponible');
+}
 
 export type AnomalyStatus = 'normal' | 'watch_low' | 'watch_high' | 'anomaly_low' | 'anomaly_high';
 
@@ -686,14 +724,22 @@ async function searchStacScenes(params: {
     };
   }
 
-  const resp = await fetch(STAC_SEARCH_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
-  });
+  const resp = await fetchStacWithRetry(
+    STAC_SEARCH_URL,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    3,
+    12000
+  );
   if (!resp.ok) {
-    throw new Error(`Planetary Computer STAC HTTP ${resp.status}`);
+    const err = new Error(`Planetary Computer STAC HTTP ${resp.status}`) as Error & {
+      statusCode?: number;
+    };
+    if (resp.status === 429) err.statusCode = 429;
+    throw err;
   }
 
   const data = (await resp.json()) as {
@@ -739,7 +785,7 @@ async function sampleTitilerPointValue(
   });
   const url = `${TITILER_ITEM_BASE}/point/${roundTo(lon, 5)},${roundTo(lat, 5)}?${qs.toString()}`;
   try {
-    const resp = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    const resp = await fetchStacWithRetry(url, {}, 2, 10000);
     if (!resp.ok) return null;
     const payload = (await resp.json()) as { values?: unknown[] };
     const raw = Array.isArray(payload.values) ? Number(payload.values[0]) : NaN;
@@ -779,8 +825,9 @@ export async function fetchMultiDateSpectralSeries(params: {
   const maxCloudPct = Math.max(5, Math.min(80, Math.round(params.maxCloudPct ?? 35)));
   const cacheKey = `${params.lat.toFixed(3)},${params.lon.toFixed(3)},${params.index.trim().toUpperCase()},${months},${maxCloudPct}`;
 
-  return timeSeriesCache.getOrCompute(cacheKey, async () => {
-    const spec = await resolveSpectralIndexSpec(params.index);
+  try {
+    const fresh = await timeSeriesCache.getOrCompute(cacheKey, async () => {
+      const spec = await resolveSpectralIndexSpec(params.index);
 
     const nasaDays = Math.min(365, Math.max(90, months * 30));
     const [candidates, nasaData] = await Promise.all([
@@ -891,7 +938,19 @@ export async function fetchMultiDateSpectralSeries(params: {
       },
       source: `${spec.sourceLabel} + NASA POWER`,
     };
-  });
+    });
+    timeSeriesStaleCache.set(cacheKey, fresh);
+    return fresh;
+  } catch (err) {
+    const stale = timeSeriesStaleCache.get(cacheKey);
+    if (stale) {
+      return {
+        ...stale,
+        source: `${stale.source} (Cache)`,
+      };
+    }
+    throw err;
+  }
 }
 
 export async function computeZonalStatistics(params: {
@@ -912,144 +971,197 @@ export async function computeZonalStatistics(params: {
   const spec = await resolveSpectralIndexSpec(params.index);
   const cacheKey = `${spec.shortName}:${geom.bbox.join(',')}:${geom.vertex_count}`;
 
-  return zonalStatsCache.getOrCompute(cacheKey, async () => {
-    let candidates = await searchStacScenes({
-      sensor: spec.sensor,
-      intersects: feature.geometry,
-      months: 6,
-      maxCloudPct: 25,
-      limit: 25,
-    });
-
-    if (candidates.length === 0) {
-      candidates = await searchStacScenes({
+  try {
+    const fresh = await zonalStatsCache.getOrCompute(cacheKey, async () => {
+      let candidates = await searchStacScenes({
         sensor: spec.sensor,
         intersects: feature.geometry,
-        months: 18,
-        maxCloudPct: 60,
+        months: 6,
+        maxCloudPct: 25,
         limit: 25,
       });
-    }
 
-    if (candidates.length === 0) {
-      const err = new Error(
-        `Aucune scène ${spec.sensor} claire trouvée sur ce polygone AOI.`
-      ) as Error & { statusCode?: number };
-      err.statusCode = 404;
-      throw err;
-    }
-
-    // Pick clearest recent scene
-    const bestScene = [...candidates].sort((a, b) => {
-      if (Math.abs(a.cloudCover - b.cloudCover) > 8) return a.cloudCover - b.cloudCover;
-      return b.date.localeCompare(a.date);
-    })[0];
-
-    const qs = new URLSearchParams({
-      collection: spec.sensor,
-      item: bestScene.id,
-      expression: spec.expression,
-      asset_as_band: 'true',
-      max_size: '512',
-      histogram_bins: '10',
-    });
-    qs.append('p', '10');
-    qs.append('p', '90');
-
-    const statUrl = `${TITILER_ITEM_BASE}/statistics?${qs.toString()}`;
-    const resp = await fetch(statUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(feature),
-      signal: AbortSignal.timeout(18000),
-    });
-
-    if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
-      throw new Error(`Planetary Computer Zonal Stats HTTP ${resp.status}: ${text.slice(0, 140)}`);
-    }
-
-    const payload = (await resp.json()) as {
-      properties?: {
-        statistics?: Record<
-          string,
-          {
-            min?: number;
-            max?: number;
-            mean?: number;
-            median?: number;
-            std?: number;
-            percentile_10?: number;
-            percentile_90?: number;
-            valid_pixels?: number;
-            valid_percent?: number;
-            histogram?: [number[], number[]];
-          }
-        >;
-      };
-    };
-
-    const statsMap = payload.properties?.statistics ?? {};
-    const firstBandKey = Object.keys(statsMap)[0];
-    const band = firstBandKey ? statsMap[firstBandKey] : null;
-
-    if (!band || !band.valid_pixels) {
-      const err = new Error(
-        `Aucun pixel satellite valide dans ce polygone pour ${spec.shortName} (scène ${bestScene.date}).`
-      ) as Error & { statusCode?: number };
-      err.statusCode = 404;
-      throw err;
-    }
-
-    const safeNum = (v: unknown) =>
-      typeof v === 'number' && Number.isFinite(v) ? roundTo(v, 4) : null;
-
-    const histogram: ZonalHistogramBin[] = [];
-    if (
-      Array.isArray(band.histogram) &&
-      Array.isArray(band.histogram[0]) &&
-      Array.isArray(band.histogram[1])
-    ) {
-      const [counts, edges] = band.histogram;
-      for (let i = 0; i < counts.length; i++) {
-        const start = Number(edges[i] ?? 0);
-        const end = Number(edges[i + 1] ?? start);
-        histogram.push({
-          label: `${roundTo((start + end) / 2, 2)}`,
-          start: roundTo(start, 3),
-          end: roundTo(end, 3),
-          count: Math.round(Number(counts[i] ?? 0)),
+      if (candidates.length === 0) {
+        candidates = await searchStacScenes({
+          sensor: spec.sensor,
+          intersects: feature.geometry,
+          months: 18,
+          maxCloudPct: 60,
+          limit: 25,
         });
       }
-    }
 
-    return {
-      index: spec.shortName,
-      long_name: spec.longName,
-      domain: spec.domain,
-      sensor: spec.sensor,
-      expression: spec.expression,
-      scene_id: bestScene.id,
-      scene_date: bestScene.date,
-      cloud_cover_pct: bestScene.cloudCover,
-      tile_url: buildItemTileUrl(spec, bestScene.id),
-      legend: spec.legend,
-      geometry: geom,
-      stats: {
-        min: safeNum(band.min),
-        p10: safeNum(band.percentile_10),
-        median: safeNum(band.median),
-        mean: safeNum(band.mean),
-        p90: safeNum(band.percentile_90),
-        max: safeNum(band.max),
-        std: safeNum(band.std),
-        valid_pixels: Math.round(Number(band.valid_pixels ?? 0)),
-        valid_percent: roundTo(Number(band.valid_percent ?? 0), 1),
-      },
-      histogram,
-      source: spec.sourceLabel,
-    };
-  });
+      if (candidates.length === 0) {
+        const err = new Error(
+          `Aucune scène ${spec.sensor} claire trouvée sur ce polygone AOI.`
+        ) as Error & { statusCode?: number };
+        err.statusCode = 404;
+        throw err;
+      }
+
+      // Pick clearest recent scenes (try up to 3 candidates on transient errors or empty pixel overlap)
+      const rankedScenes = [...candidates]
+        .sort((a, b) => {
+          if (Math.abs(a.cloudCover - b.cloudCover) > 8) return a.cloudCover - b.cloudCover;
+          return b.date.localeCompare(a.date);
+        })
+        .slice(0, 3);
+
+      let chosenScene = rankedScenes[0];
+      let chosenBand: {
+        min?: number;
+        max?: number;
+        mean?: number;
+        median?: number;
+        std?: number;
+        percentile_10?: number;
+        percentile_90?: number;
+        valid_pixels?: number;
+        valid_percent?: number;
+        histogram?: [number[], number[]];
+      } | null = null;
+      let lastUpstreamErr: Error | null = null;
+
+      for (const candidate of rankedScenes) {
+        const qs = new URLSearchParams({
+          collection: spec.sensor,
+          item: candidate.id,
+          expression: spec.expression,
+          asset_as_band: 'true',
+          max_size: '512',
+          histogram_bins: '10',
+        });
+        qs.append('p', '10');
+        qs.append('p', '90');
+
+        const statUrl = `${TITILER_ITEM_BASE}/statistics?${qs.toString()}`;
+        try {
+          const resp = await fetchStacWithRetry(
+            statUrl,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(feature),
+            },
+            3,
+            18000
+          );
+
+          if (!resp.ok) {
+            const text = await resp.text().catch(() => '');
+            const err = new Error(
+              `Planetary Computer Zonal Stats HTTP ${resp.status}: ${text.slice(0, 140)}`
+            ) as Error & { statusCode?: number };
+            if (resp.status === 429) err.statusCode = 429;
+            lastUpstreamErr = err;
+            continue;
+          }
+
+          const payload = (await resp.json()) as {
+            properties?: {
+              statistics?: Record<
+                string,
+                {
+                  min?: number;
+                  max?: number;
+                  mean?: number;
+                  median?: number;
+                  std?: number;
+                  percentile_10?: number;
+                  percentile_90?: number;
+                  valid_pixels?: number;
+                  valid_percent?: number;
+                  histogram?: [number[], number[]];
+                }
+              >;
+            };
+          };
+
+          const statsMap = payload.properties?.statistics ?? {};
+          const firstBandKey = Object.keys(statsMap)[0];
+          const band = firstBandKey ? statsMap[firstBandKey] : null;
+          if (band && band.valid_pixels) {
+            chosenScene = candidate;
+            chosenBand = band;
+            break;
+          }
+        } catch (err) {
+          lastUpstreamErr = err instanceof Error ? err : new Error(String(err));
+        }
+      }
+
+      if (!chosenBand || !chosenBand.valid_pixels) {
+        if (lastUpstreamErr) {
+          throw lastUpstreamErr;
+        }
+        const err = new Error(
+          `Aucun pixel satellite valide dans ce polygone pour ${spec.shortName} (scène ${chosenScene.date}).`
+        ) as Error & { statusCode?: number };
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const safeNum = (v: unknown) =>
+        typeof v === 'number' && Number.isFinite(v) ? roundTo(v, 4) : null;
+
+      const histogram: ZonalHistogramBin[] = [];
+      if (
+        Array.isArray(chosenBand.histogram) &&
+        Array.isArray(chosenBand.histogram[0]) &&
+        Array.isArray(chosenBand.histogram[1])
+      ) {
+        const [counts, edges] = chosenBand.histogram;
+        for (let i = 0; i < counts.length; i++) {
+          const start = Number(edges[i] ?? 0);
+          const end = Number(edges[i + 1] ?? start);
+          histogram.push({
+            label: `${roundTo((start + end) / 2, 2)}`,
+            start: roundTo(start, 3),
+            end: roundTo(end, 3),
+            count: Math.round(Number(counts[i] ?? 0)),
+          });
+        }
+      }
+
+      return {
+        index: spec.shortName,
+        long_name: spec.longName,
+        domain: spec.domain,
+        sensor: spec.sensor,
+        expression: spec.expression,
+        scene_id: chosenScene.id,
+        scene_date: chosenScene.date,
+        cloud_cover_pct: chosenScene.cloudCover,
+        tile_url: buildItemTileUrl(spec, chosenScene.id),
+        legend: spec.legend,
+        geometry: geom,
+        stats: {
+          min: safeNum(chosenBand.min),
+          p10: safeNum(chosenBand.percentile_10),
+          median: safeNum(chosenBand.median),
+          mean: safeNum(chosenBand.mean),
+          p90: safeNum(chosenBand.percentile_90),
+          max: safeNum(chosenBand.max),
+          std: safeNum(chosenBand.std),
+          valid_pixels: Math.round(Number(chosenBand.valid_pixels ?? 0)),
+          valid_percent: roundTo(Number(chosenBand.valid_percent ?? 0), 1),
+        },
+        histogram,
+        source: spec.sourceLabel,
+      };
+    });
+    zonalStaleCache.set(cacheKey, fresh);
+    return fresh;
+  } catch (err) {
+    const stale = zonalStaleCache.get(cacheKey);
+    if (stale) {
+      return {
+        ...stale,
+        source: `${stale.source} (Cache)`,
+      };
+    }
+    throw err;
+  }
 }
 
 export async function evaluateWatchZone(

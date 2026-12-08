@@ -3,9 +3,12 @@
   "private": true,
   "version": "2.0.0",
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "node server.ts",
-    "build": "vite build",
+    "build": "vite build && node scripts/build-vercel-api.mjs",
     "start": "NODE_ENV=production node server.ts",
     "lint": "tsc -p tsconfig.json --noEmit && tsc -p frontend/tsconfig.json --noEmit"
   },
@@ -27,6 +30,7 @@
     "lucide-react": "^0.475.0",
     "maplibre-gl": "^6.21.0",
     "morphicons": "^2.0.2",
+    "motion": "^15.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.11.3",

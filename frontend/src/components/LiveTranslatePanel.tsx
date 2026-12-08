@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Languages, Loader2, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react';
+import { checkLiveWsCapability, resolveLiveWebSocketUrl } from '../utils/liveWsUrl';
 
 interface TranscriptTurn {
   id: string;
@@ -161,6 +162,14 @@ export const LiveTranslatePanel: React.FC = React.memo(() => {
       return;
     }
 
+    const wsCap = await checkLiveWsCapability();
+    if (!wsCap.supported) {
+      hasErrorRef.current = true;
+      setError(wsCap.reason || 'Traduction vocale WebSocket indisponible sur cet hébergement.');
+      setStatus('error');
+      return;
+    }
+
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       const captureCtx = new AudioCtx({ sampleRate: 16000 });
@@ -176,8 +185,7 @@ export const LiveTranslatePanel: React.FC = React.memo(() => {
       });
       micStreamRef.current = stream;
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/live-translate`);
+      const ws = new WebSocket(resolveLiveWebSocketUrl('/live-translate'));
       wsRef.current = ws;
 
       ws.onopen = () => {

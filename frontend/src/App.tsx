@@ -16,8 +16,12 @@ import {
   FlaskConical,
   LogIn,
   LogOut,
+  Wifi,
+  WifiOff,
+  Zap,
 } from 'lucide';
 import {
+  AlphaEarthLiveResult,
   AnalysisResponse,
   AoiDrawMode,
   AoiPolygon,
@@ -41,6 +45,7 @@ import {
 import {
   evaluateWatchZonesApi,
   executeGeeScript,
+  fetchAlphaEarthLive,
   fetchEarthScience,
   fetchGeeCloudStatus,
   fetchGemmaBrief,
@@ -50,8 +55,10 @@ import {
   runHydricAnalysis,
   updateCachedAnalysisBrief,
   updateCachedAnalysisEarthScience,
+  verifyGeeCloudConnection,
 } from './services/api';
 import {
+  clearGeeAccessToken,
   getGeeAccessToken,
   signInWithGoogleEarthEngine,
   subscribeGeeAccessToken,
@@ -64,7 +71,9 @@ import {
 import { parseGeoJsonToAoi } from './utils/aoiGeometry';
 import { countActiveTriggeredAlerts } from './utils/watchlistStore';
 import type { MonitoringSubTab } from './components/MonitoringView';
+import type { AlphaEarthRequestOptions } from './components/AlphaEarthCard';
 import { MapCanvas } from './components/MapCanvas';
+import { useNetworkProfile } from './hooks/useNetworkProfile';
 
 const TelemetryView = React.lazy(() =>
   import('./components/TelemetryView').then((m) => ({ default: m.TelemetryView }))
@@ -103,18 +112,16 @@ import {
   LandscapeSplitMode,
   SheetDetent,
 } from './utils/viewportLayout';
+import {
+  computePhoneNavMetrics,
+  PhoneBarVisualMode,
+} from './utils/mobileNavBehavior';
 import { pickDefaultCompareIndex } from './utils/spectralCompare';
 import type { SpectralScope } from './utils/spectralAdvisor';
 import { shouldShowMobileSplashOnInit } from './utils/mobileIntro';
 import { PhoneIntroOverlay } from './components/phone/PhoneIntroOverlay';
 
 const DEFAULT_GEE_CLOUD_PROJECT = 'openclaw-bot-494215';
-
-function isCloudOnlyGeeScript(script: string): boolean {
-  return /\b(reduceRegion|reduceRegions|reduceNeighborhood|ee\.Classifier|stratifiedSample|sampleRegions|FeatureCollection|print)\b|\.map\s*\(|SATELLITE_EMBEDDING|ALPHAEARTH|ERA5_LAND|ECMWF\/ERA5/i.test(
-    script
-  );
-}
 
 export const App: React.FC = () => {
   const {
@@ -153,6 +160,8 @@ export const App: React.FC = () => {
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const lastAnalysisTargetRef = useRef<{ lat: number; lon: number; name?: string } | null>(null);
 
   // Independent 3-shell device classifier: 'phone' | 'tablet' | 'desktop'
   const viewport = useViewportLayout();
@@ -163,6 +172,13 @@ export const App: React.FC = () => {
   const [phoneResetNorthSeq, setPhoneResetNorthSeq] = useState(0);
   const [phoneRecenterSeq, setPhoneRecenterSeq] = useState(0);
   const [phoneVoiceFullscreen, setPhoneVoiceFullscreen] = useState(false);
+  const [phoneMapInteracting, setPhoneMapInteracting] = useState(false);
+  const [phoneBarMode, setPhoneBarMode] = useState<PhoneBarVisualMode>('expanded');
+  const phoneNavMetrics = computePhoneNavMetrics(viewport.width, viewport.height);
+  const phoneLegendBottomPx =
+    phoneBarMode === 'minimized'
+      ? phoneNavMetrics.barBottomOffsetPx + phoneNavMetrics.fabSizePx + phoneNavMetrics.floatingGapPx
+      : phoneNavMetrics.overlayBottomPx;
   const [mobileSplashOpen, setMobileSplashOpen] = useState<boolean>(() =>
     shouldShowMobileSplashOnInit({
       isPhone: viewport.isPhone,
@@ -200,11 +216,52 @@ export const App: React.FC = () => {
   const [emptyBannerDismissed, setEmptyBannerDismissed] = useState(false);
   const [activeTab, setActiveTab] = useState<StudioTab>('telemetry');
 
-  // Map & live satellite overlays
-  const [basemap, setBasemap] = useState<BasemapId>('apple4k');
+  // Adaptive low-bandwidth / weak-connection profile (auto-detects 2G/3G/saveData + manual Éco toggle)
+  const { profile: networkProfile, toggleEcoMode } = useNetworkProfile();
+  const preEcoBasemapRef = useRef<BasemapId | null>(null);
+  const prevEcoRef = useRef<boolean>(networkProfile.isEco);
+
+  // Map & live satellite overlays (starts on lightweight Dark basemap directly if Eco is active on boot)
+  const [basemap, setBasemap] = useState<BasemapId>(() =>
+    networkProfile.isEco ? networkProfile.recommendedBasemap : 'apple4k'
+  );
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [overlayMode, setOverlayMode] = useState<MapOverlayMode>('none');
   const [opacity, setOpacity] = useState<number>(0.78);
+
+  useEffect(() => {
+    const isEco = networkProfile.isEco;
+    if (typeof document !== 'undefined') {
+      if (isEco) {
+        document.documentElement.dataset.perfTier = 'lite';
+      } else if (prevEcoRef.current) {
+        const nav = navigator as Navigator & { deviceMemory?: number };
+        const hwLite =
+          (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 2) ||
+          (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2);
+        if (!hwLite) {
+          delete document.documentElement.dataset.perfTier;
+        }
+      }
+    }
+
+    if (isEco && !prevEcoRef.current) {
+      setBasemap((current) => {
+        if (current === 'apple4k' || current === 'google') {
+          preEcoBasemapRef.current = current;
+          return networkProfile.recommendedBasemap;
+        }
+        return current;
+      });
+    } else if (!isEco && prevEcoRef.current) {
+      const restore = preEcoBasemapRef.current;
+      preEcoBasemapRef.current = null;
+      if (restore) {
+        setBasemap((current) => (current === networkProfile.recommendedBasemap ? restore : current));
+      }
+    }
+    prevEcoRef.current = isEco;
+  }, [networkProfile.isEco, networkProfile.recommendedBasemap]);
 
   // Live Sentinel-2 Planetary Computer spectral index state (Left / Primary + Right / Compare)
   const [activeSpectralIndex, setActiveSpectralIndex] = useState<string>('NDWI');
@@ -216,20 +273,36 @@ export const App: React.FC = () => {
   const [spectralScopeSeq, setSpectralScopeSeq] = useState(0);
   const [spectralApplySeq, setSpectralApplySeq] = useState(0);
 
-  // Executable GEE Engine state (Real Google Earth Engine Cloud + Open-Cloud fallback)
+  // Executable GEE Engine & AlphaEarth Foundations 64D state
   const [geeExecution, setGeeExecution] = useState<GeeExecutionResult | null>(null);
   const [geeLoading, setGeeLoading] = useState(false);
   const [geeError, setGeeError] = useState<string | null>(null);
   const [geeExecSeq, setGeeExecSeq] = useState(0);
   const [executingGeeId, setExecutingGeeId] = useState<string | null>(null);
-  const [geeCloud, setGeeCloud] = useState<GeeCloudState>({
-    connected: false,
-    mode: 'open_cloud',
-    projectId: DEFAULT_GEE_CLOUD_PROJECT,
-    verifying: false,
-    error: null,
-    email: null,
-    latencyMs: null,
+  const [alphaEarthResult, setAlphaEarthResult] = useState<AlphaEarthLiveResult | null>(null);
+  const [alphaEarthLoading, setAlphaEarthLoading] = useState(false);
+  const [alphaEarthError, setAlphaEarthError] = useState<string | null>(null);
+  const [geeCloud, setGeeCloud] = useState<GeeCloudState>(() => {
+    let savedProject = DEFAULT_GEE_CLOUD_PROJECT;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        const stored = window.localStorage.getItem('aqua_pulse_gee_project_v1');
+        if (stored && /^[a-z][a-z0-9-]{4,29}$/.test(stored.trim())) {
+          savedProject = stored.trim();
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return {
+      connected: false,
+      mode: 'open_cloud',
+      projectId: savedProject,
+      verifying: false,
+      error: null,
+      email: null,
+      latencyMs: null,
+    };
   });
 
   useEffect(() => {
@@ -322,6 +395,7 @@ export const App: React.FC = () => {
   const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
   const [localTargets, setLocalTargets] = useState<LocalGeoTarget[]>([]);
   const [gpsBusy, setGpsBusy] = useState(false);
+  const suppressNextSuggestRef = useRef(false);
 
   const fallbackInputRef = useRef<HTMLInputElement>(null);
   const isNativeFsSupported = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -440,25 +514,38 @@ export const App: React.FC = () => {
   const [earthScienceLoading, setEarthScienceLoading] = useState(false);
 
   const executeAnalysis = useCallback(
-    async (lat: number, lon: number, name?: string, idxOverride?: string) => {
+    async (
+      lat: number,
+      lon: number,
+      name?: string,
+      idxOverride?: string,
+      forceRefresh = false
+    ) => {
       const reqId = ++analysisReqIdRef.current;
       const targetIdx = idxOverride ?? activeSpectralIndex;
+      lastAnalysisTargetRef.current = { lat, lon, name };
       setSelectedCoords({ lat, lon, name });
       setDockOpen(true);
       setLandscapeSplitMode((prev) => (prev === 'map-only' ? 'map-major' : prev));
       setIsLoading(true);
       setError(null);
+      setAnalysisError(null);
       setSearchResults([]);
 
       try {
-        const res = await runHydricAnalysis({
-          latitude: lat,
-          longitude: lon,
-          place_name: name,
-          radius_m: 2000,
-          spectral_index: targetIdx,
-          skip_gemma: true,
-        });
+        const res = await runHydricAnalysis(
+          {
+            latitude: lat,
+            longitude: lon,
+            place_name: name,
+            radius_m: 2000,
+            spectral_index: targetIdx,
+            skip_gemma: true,
+            accessToken: getGeeAccessToken(),
+            projectId: geeCloud.projectId || DEFAULT_GEE_CLOUD_PROJECT,
+          },
+          forceRefresh
+        );
         if (analysisReqIdRef.current !== reqId) return;
 
         setAnalysis(res);
@@ -473,8 +560,8 @@ export const App: React.FC = () => {
           loadCompareRightTileFor(lat, lon, compareRightIndex);
         }
 
-        // Upgrade cloud brief asynchronously without blocking telemetry
-        if (res.gemma_advisor.mode !== 'cloud_gemma') {
+        // Upgrade cloud brief asynchronously without blocking telemetry (deferred in Eco mode to save bandwidth)
+        if (!networkProfile.deferBackgroundEnrichment && res.gemma_advisor.mode !== 'cloud_gemma') {
           setBriefLoading(true);
           fetchGemmaBrief({
             latitude: lat,
@@ -494,10 +581,12 @@ export const App: React.FC = () => {
             .finally(() => {
               if (analysisReqIdRef.current === reqId) setBriefLoading(false);
             });
+        } else {
+          setBriefLoading(false);
         }
 
-        // Load multi-disciplinary Earth Science APIs (SoilGrids, USGS, GBIF, ESA Copernicus) in parallel
-        if (!res.earth_science) {
+        // Load multi-disciplinary Earth Science APIs (deferred in Eco mode to avoid 4 extra upstream calls per click)
+        if (!networkProfile.deferBackgroundEnrichment && !res.earth_science) {
           setEarthScienceLoading(true);
           fetchEarthScience({ lat, lon })
             .then((earthScience) => {
@@ -517,7 +606,9 @@ export const App: React.FC = () => {
         }
       } catch (err: any) {
         if (analysisReqIdRef.current === reqId) {
-          setError(err.message || "Erreur lors de l'analyse satellitaire.");
+          const msg = err.message || "Erreur lors de l'analyse satellitaire.";
+          setAnalysisError(msg);
+          setError(msg);
         }
       } finally {
         if (analysisReqIdRef.current === reqId) {
@@ -534,8 +625,16 @@ export const App: React.FC = () => {
       loadSpectralTileFor,
       loadSoilHeatmapFor,
       loadCompareRightTileFor,
+      networkProfile.deferBackgroundEnrichment,
+      geeCloud.projectId,
     ]
   );
+
+  const handleRetryAnalysis = useCallback(() => {
+    const target = selectedCoords ?? lastAnalysisTargetRef.current;
+    if (!target) return;
+    void executeAnalysis(target.lat, target.lon, target.name, undefined, true);
+  }, [selectedCoords, executeAnalysis]);
 
   const handleSelectMapLocation = useCallback(
     (lat: number, lon: number, name?: string) => {
@@ -713,12 +812,27 @@ export const App: React.FC = () => {
         ) {
           loadSpectralTileFor(target.lat, target.lon, activeSpectralIndex, 'map');
         }
+        if (compareMode) {
+          loadCompareRightTileFor(target.lat, target.lon, compareRightIndex, 'map');
+        }
         return;
       }
 
       loadSpectralTileFor(target.lat, target.lon, activeSpectralIndex, 'zone');
+      if (compareMode) {
+        loadCompareRightTileFor(target.lat, target.lon, compareRightIndex, 'zone');
+      }
     },
-    [overlayMode, resolveSpectralTarget, spectralTile, activeSpectralIndex, loadSpectralTileFor]
+    [
+      overlayMode,
+      resolveSpectralTarget,
+      spectralTile,
+      activeSpectralIndex,
+      compareMode,
+      compareRightIndex,
+      loadSpectralTileFor,
+      loadCompareRightTileFor,
+    ]
   );
 
   const handleApplyCatalogIndex = useCallback(
@@ -751,26 +865,7 @@ export const App: React.FC = () => {
       const fallback = selectedCoords ?? mapCenterRef.current;
       try {
         const activeProjectId = geeCloud.projectId || DEFAULT_GEE_CLOUD_PROJECT;
-        let accessToken = getGeeAccessToken();
-        const needsCloudAuth =
-          geeCloud.mode !== 'service_account' &&
-          !accessToken &&
-          (meta.executable === false || (script ? isCloudOnlyGeeScript(script) : false));
-
-        if (needsCloudAuth) {
-          const authRes = await signInWithGoogleEarthEngine();
-          accessToken = authRes.accessToken;
-          setGeeCloud({
-            connected: true,
-            mode: 'oauth',
-            projectId: activeProjectId,
-            verifying: false,
-            error: null,
-            email: authRes.user.email ?? user?.email ?? null,
-            latencyMs: null,
-          });
-        }
-
+        const accessToken = getGeeAccessToken();
         const useCloudEngine = geeCloud.mode === 'service_account' || Boolean(accessToken);
         const result = await executeGeeScript({
           script,
@@ -793,15 +888,7 @@ export const App: React.FC = () => {
         setGeeExecSeq((s) => s + 1);
       } catch (err: any) {
         if (geeReqIdRef.current !== reqId) return;
-        const code = err?.code;
-        const msg =
-          code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request'
-            ? 'Autorisation Google Earth Engine annulée.'
-            : code === 'auth/popup-blocked'
-            ? 'Fenêtre OAuth Google bloquée par le navigateur. Autorisez les popups ou utilisez les couches Open-Cloud.'
-            : code === 'auth/unauthorized-domain'
-            ? 'Domaine non autorisé pour la popup OAuth Google Earth Engine sur cet aperçu.'
-            : err?.message || "Impossible d'exécuter ce script GEE sur la carte.";
+        const msg = err?.message || "Impossible d'exécuter ce script GEE sur la carte.";
         setGeeError(msg);
         setError(msg);
       } finally {
@@ -811,7 +898,155 @@ export const App: React.FC = () => {
         }
       }
     },
-    [selectedCoords, geeCloud.mode, geeCloud.projectId, user?.email]
+    [selectedCoords, geeCloud.mode, geeCloud.projectId]
+  );
+
+  const handleUpdateGeeProjectId = useCallback((projectId: string) => {
+    const cleaned = projectId.trim().toLowerCase().slice(0, 30);
+    setGeeCloud((prev) => ({
+      ...prev,
+      projectId: cleaned || DEFAULT_GEE_CLOUD_PROJECT,
+      error: null,
+    }));
+    if (typeof window !== 'undefined' && window.localStorage && /^[a-z][a-z0-9-]{4,29}$/.test(cleaned)) {
+      try {
+        window.localStorage.setItem('aqua_pulse_gee_project_v1', cleaned);
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, []);
+
+  const handleConnectGeeOAuth = useCallback(
+    async (projectIdInput: string) => {
+      const targetProject = (projectIdInput || geeCloud.projectId || DEFAULT_GEE_CLOUD_PROJECT).trim().toLowerCase();
+      setGeeCloud((prev) => ({
+        ...prev,
+        projectId: targetProject,
+        verifying: true,
+        error: null,
+      }));
+      setAlphaEarthError(null);
+      try {
+        let accessToken = getGeeAccessToken();
+        let email = user?.email ?? geeCloud.email ?? null;
+        if (!accessToken && geeCloud.mode !== 'service_account') {
+          const authRes = await signInWithGoogleEarthEngine();
+          accessToken = authRes.accessToken;
+          email = authRes.user?.email ?? email;
+        }
+        const verified = await verifyGeeCloudConnection({
+          projectId: targetProject,
+          accessToken,
+        });
+        if (typeof window !== 'undefined' && window.localStorage) {
+          try {
+            window.localStorage.setItem('aqua_pulse_gee_project_v1', verified.projectId);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        setGeeCloud({
+          connected: true,
+          mode: verified.mode,
+          projectId: verified.projectId,
+          verifying: false,
+          error: null,
+          email,
+          latencyMs: verified.latencyMs,
+        });
+      } catch (err: any) {
+        const msg = err?.message || 'Impossible de vérifier la connexion Google Earth Engine.';
+        setGeeCloud((prev) => ({
+          ...prev,
+          verifying: false,
+          error: msg,
+        }));
+      }
+    },
+    [geeCloud.projectId, geeCloud.mode, geeCloud.email, user?.email]
+  );
+
+  const handleDisconnectGeeOAuth = useCallback(() => {
+    clearGeeAccessToken();
+    setAlphaEarthResult(null);
+    setAlphaEarthError(null);
+  }, []);
+
+  const alphaEarthReqIdRef = useRef(0);
+  const handleRunAlphaEarth = useCallback(
+    async (opts: AlphaEarthRequestOptions) => {
+      const reqId = ++alphaEarthReqIdRef.current;
+      const targetProject = (opts.projectId || geeCloud.projectId || DEFAULT_GEE_CLOUD_PROJECT).trim().toLowerCase();
+      const target = selectedCoords ?? mapCenterRef.current;
+      setAlphaEarthLoading(true);
+      setAlphaEarthError(null);
+      try {
+        const accessToken = getGeeAccessToken();
+        const result = await fetchAlphaEarthLive({
+          mode: opts.mode,
+          latitude: target.lat,
+          longitude: target.lon,
+          yearStart: opts.yearStart,
+          yearEnd: opts.yearEnd,
+          radiusM: 2500,
+          bands: opts.bands,
+          projectId: geeCloud.mode === 'service_account' || accessToken ? targetProject : undefined,
+          accessToken,
+        });
+        if (alphaEarthReqIdRef.current !== reqId) return;
+
+        setAlphaEarthResult(result);
+        setGeeExecution(result.gee_execution);
+        setBiDateCompare(null);
+        setCompareMode(false);
+        setOverlayMode('gee');
+        setGeeExecSeq((s) => s + 1);
+        setGeeCloud((prev) => ({
+          ...prev,
+          connected: result.auth_mode === 'oauth' || result.auth_mode === 'service_account',
+          mode:
+            result.auth_mode === 'public_open_data'
+              ? 'open_cloud'
+              : result.auth_mode,
+          projectId:
+            result.auth_mode === 'public_open_data' ? prev.projectId : result.project_id,
+          latencyMs: result.latency_ms,
+          error: null,
+        }));
+        if (result.mode === 'drift') {
+          setAnalysis((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  alphaearth_gee: {
+                    ...prev.alphaearth_gee,
+                    mode: 'live_gee',
+                    project_id: result.project_id,
+                    mean_cosine_drift: result.mean_cosine_drift,
+                    p90_cosine_drift: result.p90_cosine_drift,
+                    tile_url: result.tile_url,
+                    status_message: `Google DeepMind AlphaEarth 64D actif (${result.year_start}→${result.year_end}).`,
+                  },
+                }
+              : prev
+          );
+        }
+        if (viewport.isPhone) {
+          setSheetDetent('compact');
+        }
+      } catch (err: any) {
+        if (alphaEarthReqIdRef.current !== reqId) return;
+        const msg = err?.message || 'Erreur lors du calcul AlphaEarth Foundations 64D.';
+        setAlphaEarthError(msg);
+        setError(msg);
+      } finally {
+        if (alphaEarthReqIdRef.current === reqId) {
+          setAlphaEarthLoading(false);
+        }
+      }
+    },
+    [selectedCoords, geeCloud.projectId, geeCloud.mode, viewport.isPhone]
   );
 
   const handleExecuteGeeDataset = useCallback(
@@ -859,17 +1094,57 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     [geeCloud.mode, selectedCoords, handleExecuteGeeScript, viewport.isPhone]
   );
 
+  // Debounced place suggestions while typing (3+ chars)
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (suppressNextSuggestRef.current) {
+      suppressNextSuggestRef.current = false;
+      return;
+    }
+    if (trimmed.length < 3) {
+      setSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const found = await geocodePlace(trimmed);
+        if (!cancelled) {
+          setSearchResults(found);
+        }
+      } catch {
+        // Silent fallback on background autocomplete; Enter submit surfaces explicit error
+      }
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!query.trim()) return;
+    const trimmed = query.trim();
+    if (!trimmed) return;
     setSearching(true);
     setError(null);
     try {
-      const found = await geocodePlace(query.trim());
-      setSearchResults(found);
+      const found =
+        searchResults.length > 0 ? searchResults : await geocodePlace(trimmed);
       if (found.length === 0) {
+        setSearchResults([]);
         setError('Aucun lieu trouvé. Essayez une ville, un lac ou un barrage.');
+        return;
       }
+      const first = found[0];
+      suppressNextSuggestRef.current = true;
+      setSearchResults([]);
+      setQuery(first.name.split(',')[0]);
+      void executeAnalysis(
+        first.latitude,
+        first.longitude,
+        first.name.split(',').slice(0, 2).join(',')
+      );
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -946,6 +1221,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     setActiveAoi(null);
     setOverlayMode('none');
     setError(null);
+    setAnalysisError(null);
+    lastAnalysisTargetRef.current = null;
     setSpectralError(null);
     setLocalTargets([]);
     setDockOpen(false);
@@ -1167,6 +1444,9 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onOpenMap={viewport.isPhone ? handlePhoneSelectMap : undefined}
             onUseGps={handleGps}
             gpsBusy={gpsBusy}
+            analysisError={analysisError}
+            onRetryAnalysis={handleRetryAnalysis}
+            loading={isLoading}
             isPhone={viewport.isPhone}
           />
         )}
@@ -1204,6 +1484,14 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             geeError={geeError}
             geeCloud={geeCloud}
             onExecuteGeeScript={(script) => void handleExecuteGeeScript(script)}
+            selectedCoords={selectedCoords}
+            alphaEarthResult={alphaEarthResult}
+            alphaEarthLoading={alphaEarthLoading}
+            alphaEarthError={alphaEarthError}
+            onUpdateGeeProjectId={handleUpdateGeeProjectId}
+            onConnectGeeOAuth={handleConnectGeeOAuth}
+            onDisconnectGeeOAuth={handleDisconnectGeeOAuth}
+            onRunAlphaEarth={handleRunAlphaEarth}
             mapCenter={mapCenter}
             isPhone={viewport.isPhone}
           />
@@ -1278,6 +1566,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             activeSpectralIndex={activeSpectralIndex}
             onReanalyzeBrief={handleReanalyzeBrief}
             briefLoading={isLoading || briefLoading}
+            analysisError={analysisError}
+            onRetryAnalysis={handleRetryAnalysis}
           />
         )}
       </div>
@@ -1293,10 +1583,16 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
         activeSpectralIndex={activeSpectralIndex}
         onReanalyzeBrief={handleReanalyzeBrief}
         briefLoading={isLoading || briefLoading}
+        analysisError={analysisError}
+        onRetryAnalysis={handleRetryAnalysis}
         onVoiceFullscreenChange={setPhoneVoiceFullscreen}
       />
     </React.Suspense>
   );
+
+  const dropdownPositionClass = viewport.isDesktopShell
+    ? 'phi-menu-enter absolute top-12 left-[108px] w-[min(360px,max(240px,calc(100vw-760px)))] z-40'
+    : 'phi-menu-enter absolute top-12 inset-x-0 z-40';
 
   const searchDropdowns = (
     <>
@@ -1307,7 +1603,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
           displacementScale={24}
           aberrationIntensity={1.5}
           tone="elevated"
-          className="phi-menu-enter absolute top-12 inset-x-0 z-40"
+          className={dropdownPositionClass}
         >
           <ul
             aria-label="Résultats de recherche"
@@ -1320,6 +1616,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
                 <button
                   type="button"
                   onClick={() => {
+                    suppressNextSuggestRef.current = true;
                     setQuery(r.name.split(',')[0]);
                     executeAnalysis(r.latitude, r.longitude, r.name.split(',').slice(0, 2).join(','));
                   }}
@@ -1341,7 +1638,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
           displacementScale={24}
           aberrationIntensity={1.5}
           tone="elevated"
-          className="phi-menu-enter absolute top-12 inset-x-0 z-40"
+          className={dropdownPositionClass}
           contentClassName="p-phi-3 space-y-phi-2"
         >
           <div className="flex items-center justify-between text-[11px]">
@@ -1421,11 +1718,56 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     </Button>
   );
 
+  const ecoButton = (
+    <Button
+      type="button"
+      variant={networkProfile.isEco ? 'filled' : 'glass'}
+      tint={
+        networkProfile.isOffline
+          ? '#d97706'
+          : networkProfile.isEco
+          ? '#059669'
+          : undefined
+      }
+      size="lg"
+      onClick={toggleEcoMode}
+      aria-pressed={networkProfile.isEco}
+      aria-label={
+        networkProfile.isOffline
+          ? 'Hors-ligne — mode économie de données actif'
+          : networkProfile.isEco
+          ? 'Désactiver le mode connexion faible (Éco)'
+          : 'Activer le mode connexion faible (Éco)'
+      }
+      title={networkProfile.summaryLabel}
+      icon={
+        <MorphIcon
+          icon={networkProfile.isOffline ? WifiOff : networkProfile.isEco ? Zap : Wifi}
+          size={14}
+          spring="snappy"
+          className={
+            networkProfile.isEco
+              ? 'text-white'
+              : 'text-emerald-400'
+          }
+          reducedMotion="user"
+        />
+      }
+      className="aq-glisse-btn !h-11 shrink-0"
+    >
+      {viewport.isDesktopShell
+        ? networkProfile.isOffline
+          ? 'Hors-ligne'
+          : 'Éco'
+        : undefined}
+    </Button>
+  );
+
   // Full-bleed map stage so satellite imagery refracts cleanly through floating Liquid Glass panels
   const mapStageStyle: React.CSSProperties | undefined = undefined;
   const mapStageClass = 'absolute inset-0';
 
-  const showWelcomeCard = !selectedCoords && !emptyBannerDismissed;
+  const showWelcomeCard = !selectedCoords && !emptyBannerDismissed && overlayMode === 'none';
 
   return (
     <div
@@ -1493,6 +1835,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
           compareRightLoading={compareRightLoading}
           onSelectLocation={handleSelectMapLocation}
           onMapCenterChange={handleMapCenterChange}
+          onMapInteractionChange={viewport.isPhone ? setPhoneMapInteracting : undefined}
           dockOpen={dockOpen}
           deviceShell={viewport.deviceShell}
           viewportMode={viewport.mode}
@@ -1513,10 +1856,14 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
           phoneTilt3D={phoneTilt3D}
           phoneResetNorthSeq={phoneResetNorthSeq}
           phoneRecenterSeq={phoneRecenterSeq}
+          phoneOverlayBottomPx={phoneLegendBottomPx}
+          phonePanDropPx={0}
+          phoneMapInteracting={viewport.isPhone && phoneMapInteracting}
+          lowBandwidth={networkProfile.isEco}
         />
       </div>
 
-      {/* Non-blocking Floating Error Toast (Refractive Liquid Glass) */}
+      {/* Non-blocking Floating Error Toast (Bottom-aligned clear of top bars & Studio tabs) */}
       {activeError && (
         <LiquidGlassSurface
           cornerRadius={16}
@@ -1525,11 +1872,27 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
           aberrationIntensity={1.4}
           tone="elevated"
           role="alert"
-          className="fixed top-[62px] left-1/2 -translate-x-1/2 z-50 phi-menu-enter w-[calc(100vw-20px)] max-w-md shadow-2xl border border-rose-400/35"
-          contentClassName="px-phi-3 py-phi-2 flex items-center gap-phi-2 text-phi-caption text-rose-50 bg-rose-950/35"
+          className={`fixed z-50 phi-menu-enter w-[calc(100vw-24px)] max-w-md -translate-x-1/2 shadow-2xl border border-rose-400/40 ${
+            viewport.isPhone
+              ? 'bottom-[68px] left-1/2'
+              : viewport.isDesktopShell && dockOpen
+              ? 'bottom-[68px] left-[calc(50%-216px)]'
+              : 'bottom-[68px] left-1/2'
+          }`}
+          contentClassName="px-phi-3 py-phi-2 flex items-center gap-phi-2 text-phi-caption text-rose-50 bg-rose-950/65"
         >
           <MorphIcon icon={AlertTriangle} size={15} className="text-rose-200 shrink-0" reducedMotion="user" />
-          <span className="flex-1 break-words">{activeError}</span>
+          <span className="flex-1 break-words leading-snug">{activeError}</span>
+          {Boolean(error && (selectedCoords || lastAnalysisTargetRef.current)) && (
+            <button
+              type="button"
+              onClick={handleRetryAnalysis}
+              disabled={isLoading}
+              className="px-2 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/45 border border-rose-300/40 text-[10.5px] font-semibold text-white shrink-0 phi-transition disabled:opacity-45"
+            >
+              Réessayer
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1548,6 +1911,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
       {viewport.isPhone && (
         <React.Suspense fallback={null}>
           <PhoneShell
+            viewportWidth={viewport.width}
             viewportHeight={viewport.height}
             gmpQuotaExceeded={gmpQuotaExceeded}
             basemap={basemap}
@@ -1577,6 +1941,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onSubmitSearch={handleSearch}
             searchDropdowns={searchDropdowns}
             authButton={authButton}
+            ecoButton={ecoButton}
             gpsBusy={gpsBusy}
             onGps={handleGps}
             isNativeFsSupported={isNativeFsSupported}
@@ -1594,6 +1959,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             activeAlertCount={activeAlertCount}
             voiceFullscreenActive={phoneVoiceFullscreen}
             splashActive={mobileSplashOpen}
+            isMapInteracting={phoneMapInteracting}
+            onBarModeChange={setPhoneBarMode}
           />
         </React.Suspense>
       )}
@@ -1621,6 +1988,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onSubmitSearch={handleSearch}
             searchDropdowns={searchDropdowns}
             authButton={authButton}
+            ecoButton={ecoButton}
             gpsBusy={gpsBusy}
             onGps={handleGps}
             isNativeFsSupported={isNativeFsSupported}
@@ -1656,6 +2024,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onSubmitSearch={handleSearch}
             searchDropdowns={searchDropdowns}
             authButton={authButton}
+            ecoButton={ecoButton}
             gpsBusy={gpsBusy}
             onGps={handleGps}
             isNativeFsSupported={isNativeFsSupported}

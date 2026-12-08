@@ -153,23 +153,102 @@ async function registerPcMosaic(
   return promise;
 }
 
+/**
+ * Computes deterministic, cloud-minimal late-summer / September Equinox windows so
+ * global MODIS mosaics have full solar illumination across BOTH hemispheres (Canada,
+ * Alaska, Greenland, Siberia, Europe, Patagonia, Southern Africa, Australia, NZ)
+ * without polar winter blackouts or multi-month coastal TiTiler timeouts.
+ */
+export function getLatestEquinoxWindow(now: Date = new Date()): {
+  year: number;
+  modis43A4: string;
+  modis13Q1: string;
+} {
+  // Use current year's September equinox once October has started (guaranteed archived on PC);
+  // otherwise use the previous year's completed September equinox.
+  const year = now.getUTCMonth() >= 9 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  return {
+    year,
+    // MCD43A4 is already NASA's 16-day cloud-free Nadir BRDF composite centered on each day;
+    // a 3-day window guarantees fast coastal TiTiler lookups (~1-2s).
+    modis43A4: `${year}-09-18T00:00:00Z/${year}-09-20T23:59:59Z`,
+    // MOD13Q1 is a 16-day product; a 32-day late-summer/equinox window captures 2 full cycles.
+    modis13Q1: `${year}-08-25T00:00:00Z/${year}-09-26T23:59:59Z`,
+  };
+}
+
+/**
+ * Deterministic 3-day seasonal windows for MODIS MCD43A4:
+ * - equinox:     Sep 18–20 (balanced global primary)
+ * - northSummer: Jul 15–17 (24h midnight sun over Northern Greenland, Arctic Canada & Siberia + Amazon/S.China dry season)
+ * - southSummer: Jan 15–17 (24h midnight sun over Antarctica + Congo/Sahel dry season)
+ * - tropicalDry: Feb 10–12 (peak Congo/Central Africa & SE Asia dry season gap-fill)
+ */
+export function getSeasonalModis43A4Windows(now: Date = new Date()): {
+  year: number;
+  equinox: string;
+  northSummer: string;
+  southSummer: string;
+  tropicalDry: string;
+} {
+  const { year, modis43A4 } = getLatestEquinoxWindow(now);
+  return {
+    year,
+    equinox: modis43A4,
+    northSummer: `${year}-07-15T00:00:00Z/${year}-07-17T23:59:59Z`,
+    southSummer: `${year}-01-15T00:00:00Z/${year}-01-17T23:59:59Z`,
+    tropicalDry: `${year}-02-10T00:00:00Z/${year}-02-12T23:59:59Z`,
+  };
+}
+
+export interface SeasonalModis43A4MosaicIds {
+  equinox: string | null;
+  northSummer: string | null;
+  southSummer: string | null;
+  tropicalDry: string | null;
+}
+
 async function getOrCreateGlobalModisMosaicId(): Promise<string | null> {
-  const now = new Date();
-  const startDt = new Date(now.getTime() - 60 * 86400 * 1000);
-  const datetime = `${startDt.toISOString().slice(0, 10)}T00:00:00Z/${now.toISOString().slice(0, 10)}T23:59:59Z`;
-  return registerPcMosaic('global_modis_43a4', {
+  const { year, equinox } = getSeasonalModis43A4Windows();
+  return registerPcMosaic(`global_modis_43a4_eq_${year}`, {
     collections: ['modis-43A4-061'],
-    datetime,
+    datetime: equinox,
   });
 }
 
+export async function getSeasonalModis43A4MosaicIds(): Promise<SeasonalModis43A4MosaicIds> {
+  const { year, equinox, northSummer, southSummer, tropicalDry } = getSeasonalModis43A4Windows();
+  const [eqId, northId, southId, dryId] = await Promise.all([
+    registerPcMosaic(`global_modis_43a4_eq_${year}`, {
+      collections: ['modis-43A4-061'],
+      datetime: equinox,
+    }),
+    registerPcMosaic(`global_modis_43a4_nsum_${year}`, {
+      collections: ['modis-43A4-061'],
+      datetime: northSummer,
+    }),
+    registerPcMosaic(`global_modis_43a4_ssum_${year}`, {
+      collections: ['modis-43A4-061'],
+      datetime: southSummer,
+    }),
+    registerPcMosaic(`global_modis_43a4_tdry_${year}`, {
+      collections: ['modis-43A4-061'],
+      datetime: tropicalDry,
+    }),
+  ]);
+  return {
+    equinox: eqId,
+    northSummer: northId,
+    southSummer: southId,
+    tropicalDry: dryId,
+  };
+}
+
 async function getOrCreateModis13Q1MosaicId(): Promise<string | null> {
-  const now = new Date();
-  const startDt = new Date(now.getTime() - 90 * 86400 * 1000);
-  const datetime = `${startDt.toISOString().slice(0, 10)}T00:00:00Z/${now.toISOString().slice(0, 10)}T23:59:59Z`;
-  return registerPcMosaic('global_modis_13q1', {
+  const { year, modis13Q1 } = getLatestEquinoxWindow();
+  return registerPcMosaic(`global_modis_13q1_eq_${year}`, {
     collections: ['modis-13Q1-061'],
-    datetime,
+    datetime: modis13Q1,
   });
 }
 
@@ -182,6 +261,7 @@ function buildModis13Q1TileUrl(
     assets: asset,
     rescale: asset === '250m_16_days_EVI' ? '-500,6500' : '-1000,8500',
     colormap_name: 'rdylgn',
+    items_limit: '8',
   });
   return `https://planetarycomputer.microsoft.com/api/data/v1/mosaic/${mosaicId}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.webp?${params.toString()}`;
 }
@@ -195,10 +275,10 @@ async function getOrCreateGlobalS2MosaicId(): Promise<string | null> {
   const now = new Date();
   const startDt = new Date(now.getTime() - 365 * 86400 * 1000);
   const datetime = `${startDt.toISOString().slice(0, 10)}T00:00:00Z/${now.toISOString().slice(0, 10)}T23:59:59Z`;
-  return registerPcMosaic('global_s2_l2a', {
+  return registerPcMosaic('global_s2_l2a_c35', {
     collections: ['sentinel-2-l2a'],
     datetime,
-    filter: { op: 'lt', args: [{ property: 'eo:cloud_cover' }, 25] },
+    filter: { op: 'lt', args: [{ property: 'eo:cloud_cover' }, 35] },
     'filter-lang': 'cql2-json',
   });
 }
@@ -219,14 +299,14 @@ async function getOrCreateGlobalLandsatMosaicId(): Promise<string | null> {
   const now = new Date();
   const startDt = new Date(now.getTime() - 540 * 86400 * 1000);
   const datetime = `${startDt.toISOString().slice(0, 10)}T00:00:00Z/${now.toISOString().slice(0, 10)}T23:59:59Z`;
-  return registerPcMosaic('global_landsat_c2_l2', {
+  return registerPcMosaic('global_landsat_c2_l2_c35', {
     collections: ['landsat-c2-l2'],
     datetime,
     'filter-lang': 'cql2-json',
     filter: {
       op: 'and',
       args: [
-        { op: '<', args: [{ property: 'eo:cloud_cover' }, 25] },
+        { op: '<', args: [{ property: 'eo:cloud_cover' }, 35] },
         { op: 'in', args: [{ property: 'platform' }, ['landsat-8', 'landsat-9']] },
       ],
     },
@@ -247,7 +327,7 @@ async function getOrCreateCollectionMosaicId(collection: string): Promise<string
 
 export function warmPlanetaryMosaics(): void {
   void getOrCreateGlobalS2MosaicId().catch(() => {});
-  void getOrCreateGlobalModisMosaicId().catch(() => {});
+  void getSeasonalModis43A4MosaicIds().catch(() => {});
   void getOrCreateModis13Q1MosaicId().catch(() => {});
   void getOrCreateGlobalS1MosaicId().catch(() => {});
   void getOrCreateGlobalLandsatMosaicId().catch(() => {});
@@ -560,6 +640,7 @@ async function computeLiveSpectralTile(
       asset_as_band: 'true',
       rescale: style.rescale,
       colormap_name: style.colormap,
+      items_limit: '8',
     });
     const mosaicTileUrl = mosaicId
       ? `https://planetarycomputer.microsoft.com/api/data/v1/mosaic/${mosaicId}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.webp?${mosaicParams.toString()}`
@@ -579,7 +660,7 @@ async function computeLiveSpectralTile(
       long_name: longName,
       domain,
       sensor: 'sentinel-1-rtc',
-      min_zoom: 8,
+      min_zoom: 6,
       formula: rawFormula,
       s2_expression: s1Expr,
       used_s2_fallback: false,
@@ -629,6 +710,7 @@ async function computeLiveSpectralTile(
       asset_as_band: 'true',
       rescale: style.rescale,
       colormap_name: style.colormap,
+      items_limit: '8',
     });
     const mosaicTileUrl = mosaicId
       ? `https://planetarycomputer.microsoft.com/api/data/v1/mosaic/${mosaicId}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.webp?${mosaicParams.toString()}`
@@ -648,7 +730,7 @@ async function computeLiveSpectralTile(
       long_name: longName,
       domain,
       sensor: 'landsat-c2-l2',
-      min_zoom: 8,
+      min_zoom: 6,
       formula: rawFormula,
       s2_expression: l8Expr,
       used_s2_fallback: false,
@@ -730,11 +812,12 @@ async function computeLiveSpectralTile(
       asset_as_band: 'true',
       rescale: style.rescale,
       colormap_name: style.colormap,
+      items_limit: '8',
     });
     mosaicTileUrl = `https://planetarycomputer.microsoft.com/api/data/v1/mosaic/${mosaicId}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.webp?${mosaicParams.toString()}`;
   }
 
-  // Strictly authentic mid-zoom tier (z=5..8):
+  // Strictly authentic mid-zoom tier (z=2..8 via server pyramid + native MODIS z=5..8):
   // - NDVI -> MODIS 13Q1 250m NDVI
   // - EVI -> MODIS 13Q1 250m EVI
   // - Any other MODIS-band-compatible index -> its OWN EXACT formula on MODIS 43A4
@@ -753,6 +836,7 @@ async function computeLiveSpectralTile(
       asset_as_band: 'true',
       rescale: style.rescale,
       colormap_name: style.colormap,
+      items_limit: '8',
     });
     globalMidTileUrl = `https://planetarycomputer.microsoft.com/api/data/v1/mosaic/${modisMosaicId}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.webp?${modisParams.toString()}`;
   }
@@ -790,7 +874,9 @@ async function computeLiveSpectralTile(
     throw err;
   }
 
-  const minZoom = globalWorldTileUrl ? 2 : globalMidTileUrl ? 5 : 9;
+  // MODIS-global indices render across the full world map (z=2..8 via server pyramid + z>=9 S2 10m);
+  // S2-exclusive Red-Edge/Coastal indices use 1-level pyramid compositing at z=8 (scaling out to z=7).
+  const minZoom = globalWorldTileUrl || globalMidTileUrl ? 2 : 8;
 
   return {
     index: shortName,
@@ -799,7 +885,7 @@ async function computeLiveSpectralTile(
     sensor: 'sentinel-2-l2a',
     min_zoom: minZoom,
     formula: rawFormula,
-    s2_expression: expression,
+    s2_expression: s2BoaExpression,
     used_s2_fallback: false,
     modis_approximated: modisApproximated,
     scene_id: itemId || 'GLOBAL-MOSAIC',

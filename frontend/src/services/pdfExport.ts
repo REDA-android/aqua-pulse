@@ -207,11 +207,16 @@ export function buildHydricPdfDocument(
 
   const kpiStartX = margin + 56;
   const kpiW = (contentW - 56 - 6) / 2;
+  const wxUnavailable = Boolean(weathernext.degraded && weathernext.series.length === 0);
   const kpis = [
     {
       label: 'BILAN EAU 7J (P - ET0)',
-      value: `${weathernext.summary.net_water_balance_7d_mm > 0 ? '+' : ''}${weathernext.summary.net_water_balance_7d_mm} mm`,
-      sub: `Pluie ${weathernext.summary.total_precip_7d_mm} mm | ET0 ${weathernext.summary.total_et0_7d_mm} mm`,
+      value: wxUnavailable
+        ? 'N/A'
+        : `${weathernext.summary.net_water_balance_7d_mm > 0 ? '+' : ''}${weathernext.summary.net_water_balance_7d_mm} mm`,
+      sub: wxUnavailable
+        ? 'Prévisions Open-Meteo indisponibles'
+        : `Pluie ${weathernext.summary.total_precip_7d_mm} mm | ET0 ${weathernext.summary.total_et0_7d_mm} mm`,
     },
     {
       label: 'SOL SMAP / RACINAIRE (30J)',
@@ -226,13 +231,13 @@ export function buildHydricPdfDocument(
     },
     {
       label: 'PIC THERMIQUE 7J',
-      value: `${weathernext.summary.max_temp_7d_c ?? '-'} °C`,
+      value: !wxUnavailable && weathernext.summary.max_temp_7d_c !== null ? `${weathernext.summary.max_temp_7d_c} °C` : 'N/A',
       sub: `Pic 30j NASA : ${nasa_power.summary.peak_temp_max_c ?? '-'} °C`,
     },
     {
       label: 'PLUIE CUMULÉE 30J',
       value: `${nasa_power.summary.total_precip_30d_mm} mm`,
-      sub: `Vent max 7j : ${weathernext.summary.max_wind_7d_kmh ?? '-'} km/h`,
+      sub: !wxUnavailable && weathernext.summary.max_wind_7d_kmh !== null ? `Vent max 7j : ${weathernext.summary.max_wind_7d_kmh} km/h` : 'Vent 7j : N/A',
     },
   ];
 

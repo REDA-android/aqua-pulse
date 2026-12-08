@@ -22,6 +22,7 @@ import { GemmaBriefView } from '../GemmaBriefView';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { normalizeUnavailableLabel } from '../../utils/mobileFormatting';
 import { APP_BRAND } from '../../config/brand';
+import { checkLiveWsCapability, resolveLiveWebSocketUrl } from '../../utils/liveWsUrl';
 
 interface Props {
   analysis: AnalysisResponse | null;
@@ -30,6 +31,8 @@ interface Props {
   activeSpectralIndex: string;
   onReanalyzeBrief: () => void;
   briefLoading: boolean;
+  analysisError?: string | null;
+  onRetryAnalysis?: () => void;
   onVoiceFullscreenChange?: (active: boolean) => void;
 }
 
@@ -90,6 +93,8 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
     activeSpectralIndex,
     onReanalyzeBrief,
     briefLoading,
+    analysisError = null,
+    onRetryAnalysis,
     onVoiceFullscreenChange,
   }) => {
     const { user } = useFirebaseAuth();
@@ -338,6 +343,14 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         return;
       }
 
+      const wsCap = await checkLiveWsCapability();
+      if (!wsCap.supported) {
+        voiceHasErrorRef.current = true;
+        setVoiceError(wsCap.reason || 'Audio temps réel indisponible sur cet hébergement.');
+        setVoiceStatus('error');
+        return;
+      }
+
       try {
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
         const captureCtx = new AudioCtx({ sampleRate: 16000 });
@@ -353,8 +366,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         });
         micStreamRef.current = stream;
 
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${protocol}//${window.location.host}/live`);
+        const ws = new WebSocket(resolveLiveWebSocketUrl('/live'));
         wsRef.current = ws;
 
         ws.onopen = () => {
@@ -734,6 +746,8 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               data={analysis}
               onReanalyze={onReanalyzeBrief}
               isLoading={briefLoading}
+              analysisError={analysisError}
+              onRetryAnalysis={onRetryAnalysis}
               isPhone
             />
           </div>

@@ -53,11 +53,15 @@ function deterministicBrief(
   }
 
   const signedNet = `${net >= 0 ? '+' : ''}${net.toFixed(1)}`;
+  const weatherUnavailable = Boolean(weather.degraded && weather.series.length === 0);
+  const projectionLine = weatherUnavailable
+    ? `2. Projection WeatherNext à 7 jours : temporairement indisponible (${weather.warning || 'limite API Open-Meteo'}). L'évaluation continue sur la base des observations NASA POWER et des couches satellitaires.`
+    : `2. Projection WeatherNext à 7 jours : ${p7} mm de précipitations prévues face à ${et0} mm d'évapotranspiration (ET0), soit un bilan hydrique net de ${signedNet} mm.`;
+
   return (
     `1. Diagnostic (${placeName}) : Indice de stress hydrique de ${risk.score}/100 (${risk.label}). ` +
     `Les satellites NASA POWER mesurent ${p30} mm de pluie sur 30 jours et une humidité racinaire de ${rootPct}.\n\n` +
-    `2. Projection WeatherNext à 7 jours : ${p7} mm de précipitations prévues face à ${et0} mm d'évapotranspiration (ET0), ` +
-    `soit un bilan hydrique net de ${signedNet} mm.\n\n` +
+    `${projectionLine}\n\n` +
     `3. Actions terrain prioritaires :\n` +
     actions.map((a) => `- ${a}`).join('\n')
   );
@@ -94,6 +98,13 @@ export async function generateGemmaBrief(params: {
 
   const nasaS = nasa.summary;
   const wxS = weather.summary;
+  const weatherUnavailable = Boolean(weather.degraded && weather.series.length === 0);
+  const wxBlock = weatherUnavailable
+    ? `WeatherNext 7j -> Temporairement indisponible (${weather.warning || 'HTTP 429'})\n`
+    : `WeatherNext 7j -> Pluie prévue: ${wxS.total_precip_7d_mm} mm | ` +
+      `Évapotranspiration ET0: ${wxS.total_et0_7d_mm} mm | ` +
+      `Bilan net: ${wxS.net_water_balance_7d_mm} mm | ` +
+      `Temp Max 7j: ${wxS.max_temp_7d_c} °C | Vent Max: ${wxS.max_wind_7d_kmh} km/h\n`;
 
   const telemetryBlock =
     `Zone: ${placeName} (${lat.toFixed(4)}, ${lon.toFixed(4)})\n` +
@@ -101,10 +112,7 @@ export async function generateGemmaBrief(params: {
     `NASA POWER 30j -> Pluie totale: ${nasaS.total_precip_30d_mm} mm | ` +
     `Humidité sol racinaire: ${nasaS.latest_soil_wetness_root} | ` +
     `Pic Temp Max: ${nasaS.peak_temp_max_c} °C\n` +
-    `WeatherNext 7j -> Pluie prévue: ${wxS.total_precip_7d_mm} mm | ` +
-    `Évapotranspiration ET0: ${wxS.total_et0_7d_mm} mm | ` +
-    `Bilan net: ${wxS.net_water_balance_7d_mm} mm | ` +
-    `Temp Max 7j: ${wxS.max_temp_7d_c} °C | Vent Max: ${wxS.max_wind_7d_kmh} km/h\n` +
+    wxBlock +
     `AlphaEarth 64D GEE -> Mode: ${alphaearth.mode} | Dérive moyenne: ${alphaearth.mean_cosine_drift}`;
 
   if (key) {

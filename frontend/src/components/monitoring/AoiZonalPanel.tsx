@@ -306,9 +306,24 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
         )}
 
         {error && (
-          <div className="spatial-card rounded-2xl p-3 border border-rose-500/35 bg-rose-500/10 text-xs text-rose-200 flex items-start gap-2">
-            <MorphIcon icon={AlertTriangle} size={14} className="text-rose-400 shrink-0 mt-0.5" reducedMotion="user" />
-            <span>{error}</span>
+          <div
+            role="alert"
+            className="spatial-card rounded-2xl p-3 border border-rose-500/35 bg-rose-500/10 text-xs text-rose-200 flex items-center justify-between gap-2"
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <MorphIcon icon={AlertTriangle} size={14} className="text-rose-400 shrink-0 mt-0.5" reducedMotion="user" />
+              <span className="break-words">{error}</span>
+            </div>
+            {activeAoi && (
+              <button
+                type="button"
+                onClick={() => void handleComputeZonal()}
+                disabled={loading}
+                className="h-7 px-2.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/45 text-[10.5px] font-semibold text-white shrink-0 disabled:opacity-50"
+              >
+                Réessayer
+              </button>
+            )}
           </div>
         )}
 

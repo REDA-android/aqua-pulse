@@ -4,6 +4,8 @@ import {
   applyS2BoaOffset,
   bboxContainsPoint,
   classifyS2Support,
+  getLatestEquinoxWindow,
+  getSeasonalModis43A4Windows,
   globalWorldUrlForDomain,
   hasModisCompatibleBands,
   styleForDomain,
@@ -189,4 +191,32 @@ test('validatePcTileProxyUrl strictly allows only Planetary Computer /api/data/v
   assert.equal(validatePcTileProxyUrl('https://planetarycomputer.microsoft.com/api/stac/v1/search'), null);
   assert.equal(validatePcTileProxyUrl('https://planetarycomputer.microsoft.com/api/data/v1/../../secret'), null);
 });
+
+test('getLatestEquinoxWindow selects the latest completed September Equinox window for global MODIS mosaics', () => {
+  const dec2026 = getLatestEquinoxWindow(new Date('2026-12-07T12:00:00Z'));
+  assert.equal(dec2026.year, 2026);
+  assert.equal(dec2026.modis43A4, '2026-09-18T00:00:00Z/2026-09-20T23:59:59Z');
+  assert.equal(dec2026.modis13Q1, '2026-08-25T00:00:00Z/2026-09-26T23:59:59Z');
+
+  const oct2026 = getLatestEquinoxWindow(new Date('2026-10-01T00:00:00Z'));
+  assert.equal(oct2026.year, 2026);
+
+  const sep2026 = getLatestEquinoxWindow(new Date('2026-09-25T00:00:00Z'));
+  assert.equal(sep2026.year, 2025);
+  assert.equal(sep2026.modis43A4, '2025-09-18T00:00:00Z/2025-09-20T23:59:59Z');
+
+  const jan2027 = getLatestEquinoxWindow(new Date('2027-01-15T00:00:00Z'));
+  assert.equal(jan2027.year, 2026);
+});
+
+test('getSeasonalModis43A4Windows provides deterministic 3-day windows for Equinox, Arctic Summer, Antarctic Summer, and Tropical Dry', () => {
+  const win = getSeasonalModis43A4Windows(new Date('2026-12-07T12:00:00Z'));
+  assert.equal(win.year, 2026);
+  assert.equal(win.equinox, '2026-09-18T00:00:00Z/2026-09-20T23:59:59Z');
+  assert.equal(win.northSummer, '2026-07-15T00:00:00Z/2026-07-17T23:59:59Z');
+  assert.equal(win.southSummer, '2026-01-15T00:00:00Z/2026-01-17T23:59:59Z');
+  assert.equal(win.tropicalDry, '2026-02-10T00:00:00Z/2026-02-12T23:59:59Z');
+});
+
+
 

@@ -12,6 +12,7 @@ import {
 } from 'lucide';
 import { AoiDrawMode, AoiPolygon } from '../types';
 import { LiquidGlassSurface } from './LiquidGlassSurface';
+import { AnimatedNumber } from './ui/AnimatedNumber';
 
 interface Props {
   drawMode: AoiDrawMode;
@@ -72,10 +73,9 @@ export const AoiFloatingToolbar: React.FC<Props> = React.memo(
         />
 
         <LiquidGlassSurface
-          cornerRadius={16}
+          cornerRadius={20}
           bezelWidth={16}
-          displacementScale={24}
-          aberrationIntensity={1.5}
+          tone="clear"
           className="pointer-events-auto"
           contentClassName="p-1.5 flex items-center gap-1"
         >
@@ -91,7 +91,12 @@ export const AoiFloatingToolbar: React.FC<Props> = React.memo(
                 : 'text-slate-200 hover:text-white hover:bg-white/[0.08]'
             }`}
           >
-            <MorphIcon icon={Pentagon} size={13} reducedMotion="user" />
+            <MorphIcon
+              icon={drawMode === 'polygon' ? X : Pentagon}
+              size={13}
+              spring="snappy"
+              reducedMotion="user"
+            />
             <span className="hidden sm:inline">Polygone</span>
           </button>
 
@@ -107,7 +112,12 @@ export const AoiFloatingToolbar: React.FC<Props> = React.memo(
                 : 'text-slate-200 hover:text-white hover:bg-white/[0.08]'
             }`}
           >
-            <MorphIcon icon={Square} size={13} reducedMotion="user" />
+            <MorphIcon
+              icon={drawMode === 'rectangle' ? X : Square}
+              size={13}
+              spring="snappy"
+              reducedMotion="user"
+            />
             <span className="hidden sm:inline">Rectangle</span>
           </button>
 
@@ -118,7 +128,7 @@ export const AoiFloatingToolbar: React.FC<Props> = React.memo(
             title="Importer un fichier GeoJSON"
             className="h-8 px-2 rounded-xl text-[11px] font-medium text-slate-200 hover:text-white hover:bg-white/[0.08] flex items-center gap-1.5 phi-transition"
           >
-            <MorphIcon icon={Upload} size={13} reducedMotion="user" />
+            <MorphIcon icon={Upload} size={13} spring="snappy" reducedMotion="user" />
             <span className="hidden md:inline">GeoJSON</span>
           </button>
 
@@ -131,11 +141,13 @@ export const AoiFloatingToolbar: React.FC<Props> = React.memo(
                 aria-label="Ouvrir les statistiques zonales de l'AOI"
                 className="h-8 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-100 text-[11px] font-semibold flex items-center gap-1.5 phi-transition"
               >
-                <MorphIcon icon={BarChart3} size={13} className="text-emerald-300" reducedMotion="user" />
+                <MorphIcon icon={BarChart3} size={13} className="text-emerald-300" spring="snappy" reducedMotion="user" />
                 <span className="font-mono tabular-nums">
-                  {activeAoi.areaKm2 >= 1
-                    ? `${activeAoi.areaKm2.toFixed(2)} km²`
-                    : `${activeAoi.areaHa.toFixed(1)} ha`}
+                  {activeAoi.areaKm2 >= 1 ? (
+                    <AnimatedNumber value={activeAoi.areaKm2} decimals={2} suffix=" km²" />
+                  ) : (
+                    <AnimatedNumber value={activeAoi.areaHa} decimals={1} suffix=" ha" />
+                  )}
                 </span>
                 <span>Stats</span>
               </button>
