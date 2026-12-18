@@ -11,6 +11,14 @@ import {
   sanitizeChatHistory,
 } from './services/aiAssistant.ts';
 import type { AssistantLocationContext } from './services/aiAssistant.ts';
+import {
+  drainPendingActions,
+  enqueueAgentActions,
+  getAgentState,
+  getOrbisAgentManifest,
+  upsertAgentState,
+} from './services/agentBridge.ts';
+import { runOrbisAgentTurn } from './services/orbisAgentRunner.ts';
 import { analyzeAlphaEarthGee } from './services/alphaEarthGee.ts';
 import { getAppleMapsToken } from './services/appleMapsToken.ts';
 import { TtlCache } from './services/cache.ts';
@@ -1612,6 +1620,120 @@ export function createApiApp(): Express {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       res.status(resolveApiErrorStatus(err)).json({ detail: msg });
+    }
+  });
+
+  // --- Orbis Agent & Antigravity SDK Live Bridge ---
+
+  app.get('/api/agent/manifest', async (_req: Request, res: Response) => {
+    try {
+      const catalogStats = await getCatalogStats().catch(() => null);
+      res.json({
+        ...getOrbisAgentManifest(),
+        catalog_stats: catalogStats,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ detail: msg });
+    }
+  });
+
+  app.get('/api/agent/state', (req: Request, res: Response) => {
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+    const state = getAgentState(sessionId);
+    res.json({ active: Boolean(state), state });
+  });
+
+  app.post('/api/agent/state', (req: Request, res: Response) => {
+    try {
+      const state = upsertAgentState(req.body ?? {});
+      res.json({ ok: true, state });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(400).json({ detail: msg });
+    }
+  });
+
+  app.get('/api/agent/actions', (req: Request, res: Response) => {
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : 'default';
+    const drained = drainPendingActions(sessionId);
+    res.json(drained);
+  });
+
+  app.post('/api/agent/actions', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawActions = Array.isArray(body.actions)
+      ? body.actions
+      : body.action
+      ? [body.action]
+      : [];
+    if (rawActions.length === 0) {
+      res.status(400).json({ detail: 'Fournissez au moins une action valide.' });
+      return;
+    }
+    try {
+      const queued = enqueueAgentActions(body.sessionId, rawActions);
+      res.json({ ok: true, count: queued.length, actions: queued });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(400).json({ detail: msg });
+    }
+  });
+
+  app.post('/api/agent/chat', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) {
+      res.status(400).json({ detail: 'Message requis.' });
+      return;
+    }
+
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : 'default';
+    const history = sanitizeChatHistory(body.history, 8);
+    const rawCtx = body.locationContext as Record<string, unknown> | undefined;
+    let locationContext: AssistantLocationContext | undefined;
+
+    if (rawCtx && typeof rawCtx === 'object') {
+      const lat = parseCoord(rawCtx.latitude, -90, 90);
+      const lon = parseCoord(rawCtx.longitude, -180, 180);
+      locationContext = {
+        placeName: typeof rawCtx.placeName === 'string' ? rawCtx.placeName.slice(0, 120) : undefined,
+        latitude: lat ?? undefined,
+        longitude: lon ?? undefined,
+        riskScore: typeof rawCtx.riskScore === 'number' ? rawCtx.riskScore : undefined,
+        riskLevel: typeof rawCtx.riskLevel === 'string' ? rawCtx.riskLevel.slice(0, 32) : undefined,
+        riskLabel: typeof rawCtx.riskLabel === 'string' ? rawCtx.riskLabel.slice(0, 120) : undefined,
+        spectralIndex:
+          typeof rawCtx.spectralIndex === 'string' ? rawCtx.spectralIndex.slice(0, 32) : undefined,
+      };
+    }
+
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    };
+    res.on('close', onClose);
+
+    try {
+      const result = await runOrbisAgentTurn({
+        message,
+        sessionId,
+        history,
+        locationContext,
+        abortSignal: abortController.signal,
+      });
+      if (!res.writableEnded) {
+        res.json(result);
+      }
+    } catch (err) {
+      if (abortController.signal.aborted || res.writableEnded) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTimeout = /délai dépassé|timeout/i.test(msg);
+      res.status(isTimeout ? 504 : resolveApiErrorStatus(err)).json({ detail: msg });
+    } finally {
+      res.off('close', onClose);
     }
   });
 

@@ -1,6 +1,6 @@
 {
-  "name": "TERRA-PULSE | Spatial Hydric Intelligence",
-  "short_name": "TERRA-PULSE",
+  "name": "Orbis | Planetary & Geological Intelligence",
+  "short_name": "Orbis",
   "description": "Studio géospatial temps réel : Sentinel-2, AlphaEarth 64D, NASA POWER, WeatherNext, 280+ Indices Spectraux & Gemma 3.",
   "start_url": "/",
   "display": "standalone",

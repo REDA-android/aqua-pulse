@@ -424,7 +424,7 @@ export async function persistChatTurn(params: {
   const sessionRef = doc(db, 'chatSessions', safeSessionId);
 
   try {
-    const safeTitle = truncateNonEmpty(params.title, BLUEPRINT_LIMITS.CHAT_TITLE_MAX, 'Session TERRA-PULSE');
+    const safeTitle = truncateNonEmpty(params.title, BLUEPRINT_LIMITS.CHAT_TITLE_MAX, 'Session Orbis');
     const safePlace = params.placeName
       ? params.placeName.trim().slice(0, BLUEPRINT_LIMITS.PLACE_NAME_MAX)
       : undefined;

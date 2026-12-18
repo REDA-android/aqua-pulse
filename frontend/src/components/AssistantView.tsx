@@ -15,9 +15,14 @@ import {
   Volume2,
   MessageSquare,
   X,
+  Bot,
+  Terminal,
+  Check,
+  AlertTriangle,
 } from 'lucide';
-import { AnalysisResponse, AssistantMode, ChatMessageItem } from '../types';
-import { sendAssistantChat } from '../services/api';
+import { AgentUiAction, AnalysisResponse, AssistantMode, ChatMessageItem } from '../types';
+import { sendAssistantChat, sendOrbisAgentChat } from '../services/api';
+import { formatAgentActionLabel, formatAgentToolLabel } from '../utils/agentActions';
 import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
 import { persistChatTurn } from '../services/firebase';
 import { GemmaBriefView } from './GemmaBriefView';
@@ -34,6 +39,8 @@ interface Props {
   briefLoading: boolean;
   analysisError?: string | null;
   onRetryAnalysis?: () => void;
+  agentSessionId?: string;
+  onExecuteAgentActions?: (actions: AgentUiAction[]) => void;
 }
 
 interface VoiceTranscriptItem {
@@ -110,10 +117,12 @@ export const AssistantView: React.FC<Props> = React.memo(
     briefLoading,
     analysisError = null,
     onRetryAnalysis,
+    agentSessionId = 'default',
+    onExecuteAgentActions,
   }) => {
     const { user } = useFirebaseAuth();
 
-    const [subMode, setSubMode] = useState<'chat' | 'brief'>('chat');
+    const [subMode, setSubMode] = useState<'chat' | 'agent' | 'brief'>('chat');
     const [voiceOpen, setVoiceOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessageItem[]>([]);
     const [input, setInput] = useState('');
@@ -121,6 +130,13 @@ export const AssistantView: React.FC<Props> = React.memo(
     const [chatError, setChatError] = useState<string | null>(null);
     const sessionIdRef = useRef<string>(`session_${Date.now()}`);
     const threadContainerRef = useRef<HTMLDivElement>(null);
+    const requestAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+      return () => {
+        requestAbortRef.current?.abort();
+      };
+    }, []);
 
     // Live Voice state (gemini-3.8-live)
     const [voiceStatus, setVoiceStatus] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
@@ -186,7 +202,8 @@ export const AssistantView: React.FC<Props> = React.memo(
         const text = (promptOverride ?? input).trim();
         if (!text || sending) return;
 
-        const targetMode: AssistantMode = modeOverride ?? 'standard';
+        const targetMode: AssistantMode =
+          modeOverride ?? (subMode === 'agent' ? 'agent' : 'standard');
 
         const userMsg: ChatMessageItem = {
           id: `u_${Date.now()}`,
@@ -202,13 +219,56 @@ export const AssistantView: React.FC<Props> = React.memo(
         setSending(true);
         setChatError(null);
 
+        requestAbortRef.current?.abort();
+        const controller = new AbortController();
+        requestAbortRef.current = controller;
+
         try {
+          if (targetMode === 'agent') {
+            const agentRes = await sendOrbisAgentChat({
+              message: text,
+              sessionId: agentSessionId,
+              history: nextHistory,
+              locationContext: {
+                placeName: locationContext.placeName,
+                latitude: locationContext.latitude,
+                longitude: locationContext.longitude,
+                riskScore: locationContext.riskScore,
+                riskLevel: locationContext.riskLevel,
+                riskLabel: locationContext.riskLabel,
+                spectralIndex: locationContext.spectralIndex,
+              },
+              signal: controller.signal,
+            });
+
+            if (controller.signal.aborted) return;
+
+            if (agentRes.actions.length > 0) {
+              onExecuteAgentActions?.(agentRes.actions);
+            }
+
+            const modelMsg: ChatMessageItem = {
+              id: `m_${Date.now()}`,
+              role: 'model',
+              text: agentRes.reply,
+              mode: 'agent',
+              model: agentRes.model,
+              steps: agentRes.steps,
+              actions: agentRes.actions,
+              createdAt: Date.now(),
+            };
+            setMessages((prev) => [...prev, modelMsg]);
+            return;
+          }
+
           const res = await sendAssistantChat({
             message: text,
             history: nextHistory,
             mode: targetMode,
             locationContext,
           });
+
+          if (controller.signal.aborted) return;
 
           const modelMsg: ChatMessageItem = {
             id: `m_${Date.now()}`,
@@ -237,15 +297,28 @@ export const AssistantView: React.FC<Props> = React.memo(
             });
           }
         } catch (err: any) {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
           setChatError(err?.message || "Erreur lors de l'appel à l'assistant.");
         } finally {
+          if (requestAbortRef.current === controller) {
+            requestAbortRef.current = null;
+          }
           setSending(false);
         }
       },
-      [input, sending, messages, locationContext, user]
+      [input, sending, subMode, messages, agentSessionId, locationContext, onExecuteAgentActions, user]
     );
 
+    const handleCancelRequest = useCallback(() => {
+      requestAbortRef.current?.abort();
+      requestAbortRef.current = null;
+      setSending(false);
+    }, []);
+
     const handleClearChat = useCallback(() => {
+      requestAbortRef.current?.abort();
+      requestAbortRef.current = null;
+      setSending(false);
       setMessages([]);
       setChatError(null);
       sessionIdRef.current = `session_${Date.now()}`;
@@ -499,13 +572,31 @@ export const AssistantView: React.FC<Props> = React.memo(
       ];
     }, [locationContext.placeName]);
 
+    const agentQuickPrompts = useMemo(() => {
+      const place = locationContext.placeName || 'Marrakech';
+      return [
+        {
+          label: `Explorer ${place} en 3D + NDVI`,
+          prompt: `Déplace la carte vers ${place}, passe en vue 3D, applique l'indice NDVI et résume les mesures climat et sol.`,
+        },
+        {
+          label: 'Sismicité & géologie Etna',
+          prompt: `Localise le volcan Etna, interroge USGS et SoilGrids puis affiche un indice géologie ou thermique adapté sur la carte.`,
+        },
+        {
+          label: 'Audit complet de la zone active',
+          prompt: `Lis l'état actuel de la carte, exécute une analyse climat + sciences de la Terre et ouvre l'onglet Télémétrie.`,
+        },
+      ];
+    }, [locationContext.placeName]);
+
     return (
       <section aria-label="Assistant IA et Voix Live" className="flex flex-col flex-1 h-full min-h-0 gap-2.5">
-        {/* Top Sub-Mode Switcher: Chat + Voice Live | Brief */}
+        {/* Top Sub-Mode Switcher: Chat | Agent | Brief */}
         <div
           role="tablist"
           aria-label="Modes de l'Assistant"
-          className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.08] shrink-0"
+          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.08] shrink-0"
         >
           <button
             type="button"
@@ -520,6 +611,21 @@ export const AssistantView: React.FC<Props> = React.memo(
           >
             <MorphIcon icon={MessageSquare} size={12} reducedMotion="user" />
             <span className="truncate">Chat</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            onClick={() => setSubMode('agent')}
+            aria-selected={subMode === 'agent'}
+            data-testid="assistant-agent-tab"
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 phi-transition px-2 min-w-0 ${
+              subMode === 'agent'
+                ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <MorphIcon icon={Bot} size={12} reducedMotion="user" />
+            <span className="truncate">Agent</span>
           </button>
           <button
             type="button"
@@ -583,23 +689,45 @@ export const AssistantView: React.FC<Props> = React.memo(
                 <div className="my-auto space-y-4 py-2">
                   <div className="space-y-1.5">
                     <p className="text-[13.5px] font-bold text-white">
-                      Copilote {APP_BRAND.name}
+                      {subMode === 'agent' ? `Agent ${APP_BRAND.name}` : `Copilote ${APP_BRAND.name}`}
                     </p>
                     <p className="text-xs text-slate-400 leading-relaxed">
-                      Interrogez les données satellitaires, climatiques et terrain par écrit ou en voix directe
-                      {locationContext.placeName ? ` pour ${locationContext.placeName}` : ''}.
+                      {subMode === 'agent'
+                        ? `Pilotez la carte, appliquez des indices spectraux et lancez des diagnostics terrain en temps réel${
+                            locationContext.placeName ? ` autour de ${locationContext.placeName}` : ''
+                          }.`
+                        : `Interrogez les données satellitaires, climatiques et terrain par écrit ou en voix directe${
+                            locationContext.placeName ? ` pour ${locationContext.placeName}` : ''
+                          }.`}
                     </p>
                   </div>
                   <div className="space-y-2">
-                    {quickPrompts.map((qp) => (
+                    {(subMode === 'agent' ? agentQuickPrompts : quickPrompts).map((qp) => (
                       <button
                         key={qp.label}
                         type="button"
-                        onClick={() => handleSendMessage(qp.prompt)}
-                        className="w-full text-left px-3 py-2.5 rounded-xl bg-white/[0.03] hover:bg-sky-400/12 border border-white/[0.08] hover:border-sky-400/35 text-xs text-slate-200 transition-colors"
+                        onClick={() =>
+                          handleSendMessage(
+                            qp.prompt,
+                            subMode === 'agent' ? 'agent' : undefined
+                          )
+                        }
+                        className={`w-full text-left px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-xs text-slate-200 transition-colors ${
+                          subMode === 'agent'
+                            ? 'hover:bg-violet-400/12 hover:border-violet-400/35'
+                            : 'hover:bg-sky-400/12 hover:border-sky-400/35'
+                        }`}
                       >
-                        <span className="font-semibold text-sky-300 block">{qp.label}</span>
-                        <span className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">{qp.prompt}</span>
+                        <span
+                          className={`font-semibold block ${
+                            subMode === 'agent' ? 'text-violet-300' : 'text-sky-300'
+                          }`}
+                        >
+                          {qp.label}
+                        </span>
+                        <span className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">
+                          {qp.prompt}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -612,6 +740,35 @@ export const AssistantView: React.FC<Props> = React.memo(
                       msg.role === 'user' ? 'items-end' : 'items-start'
                     }`}
                   >
+                    {msg.steps && msg.steps.length > 0 && (
+                      <div className="max-w-[95%] w-full rounded-xl bg-[#050811]/90 border border-white/[0.08] p-2 space-y-1">
+                        {msg.steps.map((step) => (
+                          <div
+                            key={step.id}
+                            className="flex items-center gap-1.5 text-[10.5px] text-slate-300"
+                          >
+                            <MorphIcon
+                              icon={step.status === 'error' ? AlertTriangle : Terminal}
+                              size={11}
+                              className={
+                                step.status === 'error'
+                                  ? 'text-rose-400 shrink-0'
+                                  : 'text-violet-300 shrink-0'
+                              }
+                              reducedMotion="user"
+                            />
+                            <span className="font-semibold text-white shrink-0">
+                              {formatAgentToolLabel(step)}
+                            </span>
+                            <span className="text-slate-400 truncate flex-1">{step.summary}</span>
+                            <span className="font-mono text-[9.5px] text-slate-500 shrink-0">
+                              {step.durationMs}ms
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     <div
                       className={`max-w-[92%] rounded-2xl px-3 py-2.5 text-xs leading-relaxed break-words ${
                         msg.role === 'user'
@@ -621,6 +778,20 @@ export const AssistantView: React.FC<Props> = React.memo(
                     >
                       {msg.role === 'model' ? <ChatMarkdown content={msg.text} /> : msg.text}
                     </div>
+
+                    {msg.actions && msg.actions.length > 0 && (
+                      <div className="max-w-[95%] flex flex-wrap gap-1.5">
+                        {msg.actions.map((act) => (
+                          <span
+                            key={act.id}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10.5px] text-emerald-200"
+                          >
+                            <MorphIcon icon={Check} size={10} reducedMotion="user" />
+                            <span>{formatAgentActionLabel(act)}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Grounding Source Links (Web Search / Google Maps) */}
                     {msg.sources && msg.sources.length > 0 && (
@@ -796,9 +967,19 @@ export const AssistantView: React.FC<Props> = React.memo(
               )}
 
               {sending && (
-                <div className="flex items-center gap-2 text-xs text-sky-300 px-2 py-1">
-                  <MorphIcon icon={Loader2} size={13} className="animate-spin" reducedMotion="user" />
-                  <span>Génération en cours...</span>
+                <div className="flex items-center justify-between gap-2 text-xs text-sky-300 px-2 py-1">
+                  <span className="inline-flex items-center gap-2">
+                    <MorphIcon icon={Loader2} size={13} className="animate-spin" reducedMotion="user" />
+                    <span>{subMode === 'agent' ? 'Analyse en cours...' : 'Génération en cours...'}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCancelRequest}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.14] px-2.5 py-0.5 text-[11px] font-medium text-slate-200 transition-colors"
+                  >
+                    <MorphIcon icon={X} size={11} reducedMotion="user" />
+                    <span>Annuler</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -821,7 +1002,11 @@ export const AssistantView: React.FC<Props> = React.memo(
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Poser une question sur cette zone..."
+                placeholder={
+                  subMode === 'agent'
+                    ? 'Donner un objectif à l’Agent Orbis...'
+                    : 'Poser une question sur cette zone...'
+                }
                 aria-label="Message pour l'assistant"
                 disabled={sending}
                 className="flex-1 h-10 px-3.5 rounded-full bg-[#050811]/90 border border-white/12 focus:border-sky-400/50 focus:outline-none text-xs text-white placeholder-slate-400"

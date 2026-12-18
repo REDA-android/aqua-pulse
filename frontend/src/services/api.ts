@@ -1,5 +1,8 @@
 import {
   AdductSummaryResponse,
+  AgentAppStateSnapshot,
+  AgentChatResponse,
+  AgentUiAction,
   AlphaEarthAnalysisMode,
   AlphaEarthLiveResult,
   AnalysisResponse,
@@ -717,6 +720,91 @@ export async function fetchAppleMapsToken(
   }
 
   return appleMapsTokenCache.getOrFetch('default', fetcher);
+}
+
+export async function sendOrbisAgentChat(params: {
+  message: string;
+  sessionId: string;
+  history: Array<{ role: 'user' | 'model'; text: string }>;
+  locationContext?: {
+    placeName?: string;
+    latitude?: number;
+    longitude?: number;
+    riskScore?: number;
+    riskLevel?: string;
+    riskLabel?: string;
+    spectralIndex?: string;
+  };
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}): Promise<AgentChatResponse> {
+  const { signal: externalSignal, timeoutMs = 50_000, ...body } = params;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Math.max(1000, timeoutMs));
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      const abortErr = new Error('Requête annulée');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch('/api/agent/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    return await parseJsonResponse<AgentChatResponse>(res, 'Agent Orbis indisponible');
+  } catch (err: unknown) {
+    if (timedOut) {
+      throw new Error(
+        `L'agent a dépassé le délai de réponse (${Math.round(timeoutMs / 1000)} s). Réessayez avec une demande plus ciblée.`
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
+export async function syncAgentState(snapshot: AgentAppStateSnapshot): Promise<void> {
+  try {
+    await fetch('/api/agent/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(snapshot),
+    });
+  } catch {
+    // Non-blocking best-effort telemetry sync
+  }
+}
+
+export async function pollAgentActions(sessionId: string): Promise<AgentUiAction[]> {
+  try {
+    const res = await fetch(`/api/agent/actions?sessionId=${encodeURIComponent(sessionId)}`);
+    if (!res.ok) return [];
+    const data = (await res.json()) as { actions?: AgentUiAction[] };
+    return Array.isArray(data?.actions) ? data.actions : [];
+  } catch {
+    return [];
+  }
 }
 
 

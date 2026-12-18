@@ -115,7 +115,7 @@ export const TabletShell: React.FC<Props> = React.memo(
                   type="search"
                   value={query}
                   onChange={(e) => onChangeQuery(e.target.value)}
-                  placeholder="Rechercher un barrage, lac, région..."
+                  placeholder="Rechercher lieu, formation géologique, coordonnées..."
                   aria-label="Nom du lieu à analyser"
                   className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none min-w-0"
                 />

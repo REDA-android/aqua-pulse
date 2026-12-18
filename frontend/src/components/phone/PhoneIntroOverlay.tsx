@@ -9,7 +9,7 @@ interface Props {
 
 /**
  * Pure Mobile-Only Animated Splash Screen (< 768px):
- * - Branded TERRA-PULSE atmospheric orbital reveal over #050811
+ * - Branded Orbis atmospheric orbital reveal over #050811
  * - Auto-dissolves seamlessly onto the pre-mounted live satellite map
  * - Tap anywhere for immediate dismissal; honors prefers-reduced-motion
  */
@@ -107,18 +107,18 @@ export const PhoneIntroOverlay: React.FC<Props> = ({ open, onComplete }) => {
             className="absolute inset-2 rounded-full bg-gradient-to-b from-sky-400/20 via-sky-500/10 to-slate-950/60 border border-white/25 shadow-[0_0_40px_rgba(56,189,248,0.28),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-md"
           />
 
-          {/* TERRA-PULSE Planetary Orbital Emblem */}
+          {/* Orbis Planetary & Geological Orbital Emblem */}
           <svg
             viewBox="0 0 64 64"
             className="relative w-12 h-12"
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="tpSplashGlobeFill" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id="orbisSplashGlobeFill" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.38" />
                 <stop offset="100%" stopColor="#10b981" stopOpacity="0.18" />
               </linearGradient>
-              <linearGradient id="tpSplashGlobeStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id="orbisSplashGlobeStroke" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#e0f2fe" />
                 <stop offset="55%" stopColor="#38bdf8" />
                 <stop offset="100%" stopColor="#34d399" />
@@ -132,17 +132,17 @@ export const PhoneIntroOverlay: React.FC<Props> = ({ open, onComplete }) => {
               ry="9.5"
               transform="rotate(-22 32 32)"
               fill="none"
-              stroke="rgba(125, 211, 252, 0.5)"
+              stroke="rgba(125, 211, 252, 0.55)"
               strokeWidth="1.5"
               strokeDasharray="3.5 3"
             />
-            {/* Stylized Earth sphere */}
+            {/* Stylized planetary sphere */}
             <circle
               cx="32"
               cy="32"
               r="15.5"
-              fill="url(#tpSplashGlobeFill)"
-              stroke="url(#tpSplashGlobeStroke)"
+              fill="url(#orbisSplashGlobeFill)"
+              stroke="url(#orbisSplashGlobeStroke)"
               strokeWidth="2.2"
             />
             {/* Meridian & Equator lines */}
@@ -163,8 +163,8 @@ export const PhoneIntroOverlay: React.FC<Props> = ({ open, onComplete }) => {
               stroke="rgba(224, 242, 254, 0.35)"
               strokeWidth="1.2"
             />
-            {/* Spectral core pulse */}
-            <circle cx="32" cy="32" r="3.6" fill="#34d399" />
+            {/* Planetary core node */}
+            <circle cx="32" cy="32" r="3.4" fill="#34d399" />
             {/* Orbiting satellite node */}
             <circle cx="52" cy="23.8" r="2.6" fill="#7dd3fc" />
           </svg>

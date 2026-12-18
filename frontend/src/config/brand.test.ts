@@ -8,29 +8,30 @@ import {
   buildPdfReportFilename,
 } from './brand';
 
-test('APP_BRAND exposes TERRA-PULSE identity while preserving subtitle', () => {
-  assert.equal(APP_BRAND.name, 'TERRA-PULSE');
-  assert.equal(APP_BRAND.initials, 'TP');
-  assert.equal(APP_BRAND.subtitleFr, 'Intelligence hydrique spatiale');
-  assert.equal(APP_BRAND.documentTitle, 'TERRA-PULSE — Spatial Hydric Intelligence');
+test('APP_BRAND exposes Orbis planetary and geological identity without water/legacy branding', () => {
+  assert.equal(APP_BRAND.name, 'Orbis');
+  assert.equal(APP_BRAND.initials, 'OB');
+  assert.equal(APP_BRAND.subtitleFr, 'Géosciences & observation planétaire');
+  assert.equal(APP_BRAND.documentTitle, 'Orbis — Planetary & Geological Intelligence');
   assert.ok(!APP_BRAND.name.includes('AQUA'));
+  assert.ok(!APP_BRAND.name.includes('TERRA'));
 });
 
-test('export filename builders use TERRA-PULSE prefixes and sanitize input', () => {
+test('export filename builders use Orbis prefixes and sanitize input', () => {
   assert.equal(
-    buildPdfReportFilename('Barrage Al Massira (Maroc)', '2026-12-06'),
-    'TERRA-PULSE_Barrage_Al_Massira_Maroc_2026-12-06.pdf'
+    buildPdfReportFilename('Structure de Richat (Mauritanie)', '2026-12-06'),
+    'Orbis_Structure_de_Richat_Mauritanie_2026-12-06.pdf'
   );
   assert.equal(
-    buildAoiGeoJsonFilename('Parcelle Nord #4'),
-    'terra-pulse-parcelle-nord-4.geojson'
+    buildAoiGeoJsonFilename('Haut Atlas Nord #4'),
+    'orbis-haut-atlas-nord-4.geojson'
   );
   assert.equal(
-    buildAoiStatsCsvFilename('Bassin Étang', 'NDVI'),
-    'terra-pulse-stats-bassin-etang-NDVI.csv'
+    buildAoiStatsCsvFilename('Massif Anti-Atlas', 'NDVI'),
+    'orbis-stats-massif-anti-atlas-NDVI.csv'
   );
   assert.equal(
     buildLabDatasetFilename(1733500000000, 'csv'),
-    'terrapulse_dataset_1733500000000.csv'
+    'orbis_dataset_1733500000000.csv'
   );
 });

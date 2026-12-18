@@ -144,7 +144,7 @@ export const GoldenBottomSheet: React.FC<Props> = React.memo(
               type="button"
               onClick={() => onChangeDetent('minor')}
               tabIndex={showPeekPill ? 0 : -1}
-              aria-label="Ouvrir le résumé hydrique (38.2%)"
+              aria-label="Ouvrir le résumé terrain (38.2%)"
               className="flex items-center gap-phi-2 min-w-0 flex-1 text-left min-h-[40px] phi-transition"
             >
               <MorphIcon
@@ -178,7 +178,7 @@ export const GoldenBottomSheet: React.FC<Props> = React.memo(
 
         {/* GOLDEN RATIO 3-DETENT TACTILE BOTTOM SHEET (always mounted for --motion-phi-curve glide) */}
         <aside
-          aria-label="Panneau Studio TERRA-PULSE"
+          aria-label="Panneau Studio Orbis"
           aria-hidden={isCompact}
           data-detent={detent}
           data-ratio={`${metrics.sheetRatioPct}`}

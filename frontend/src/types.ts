@@ -356,13 +356,87 @@ export interface CatalogStats {
   gee_datasets_executable?: number;
 }
 
-export type AssistantMode = 'standard' | 'fast' | 'search' | 'maps';
+export type AssistantMode = 'standard' | 'fast' | 'search' | 'maps' | 'agent';
 
 export interface GroundingSource {
   type: 'web' | 'maps';
   title: string;
   uri: string;
   snippet?: string;
+}
+
+export interface AgentToolStep {
+  id: string;
+  tool: string;
+  status: 'completed' | 'error';
+  summary: string;
+  durationMs: number;
+}
+
+export type AgentUiAction =
+  | {
+      id: string;
+      createdAt: number;
+      type: 'fly_to';
+      latitude: number;
+      longitude: number;
+      placeName?: string;
+      analyze?: boolean;
+    }
+  | {
+      id: string;
+      createdAt: number;
+      type: 'apply_spectral_index';
+      index: string;
+      scope?: 'map' | 'zone';
+    }
+  | {
+      id: string;
+      createdAt: number;
+      type: 'set_basemap';
+      basemap: BasemapId;
+    }
+  | {
+      id: string;
+      createdAt: number;
+      type: 'set_view_mode';
+      viewMode: '2d' | '3d';
+    }
+  | {
+      id: string;
+      createdAt: number;
+      type: 'open_tab';
+      tab: StudioTab;
+    }
+  | {
+      id: string;
+      createdAt: number;
+      type: 'reset_zone';
+    };
+
+export interface AgentChatResponse {
+  reply: string;
+  model: string;
+  interactionId: string | null;
+  steps: AgentToolStep[];
+  actions: AgentUiAction[];
+}
+
+export interface AgentAppStateSnapshot {
+  sessionId: string;
+  selectedCoords: { lat: number; lon: number; name?: string } | null;
+  mapCenter: { lat: number; lon: number } | null;
+  basemap: BasemapId;
+  viewMode: '2d' | '3d';
+  activeSpectralIndex: string;
+  overlayMode: MapOverlayMode;
+  activeTab: StudioTab;
+  placeName?: string;
+  riskScore?: number | null;
+  riskLevel?: string | null;
+  riskLabel?: string | null;
+  aoiName?: string | null;
+  aoiAreaKm2?: number | null;
 }
 
 export interface ChatMessageItem {
@@ -373,6 +447,8 @@ export interface ChatMessageItem {
   model?: string;
   sources?: GroundingSource[];
   searchQueries?: string[];
+  steps?: AgentToolStep[];
+  actions?: AgentUiAction[];
   createdAt: number;
 }
 

@@ -13,9 +13,15 @@ import {
   Loader2,
   MessageSquare,
   RotateCcw,
+  Bot,
+  Terminal,
+  Check,
+  AlertTriangle,
+  X,
 } from 'lucide';
-import { AnalysisResponse, AssistantMode, ChatMessageItem } from '../../types';
-import { sendAssistantChat } from '../../services/api';
+import { AgentUiAction, AnalysisResponse, AssistantMode, ChatMessageItem } from '../../types';
+import { sendAssistantChat, sendOrbisAgentChat } from '../../services/api';
+import { formatAgentActionLabel, formatAgentToolLabel } from '../../utils/agentActions';
 import { useFirebaseAuth } from '../../contexts/FirebaseAuthContext';
 import { persistChatTurn } from '../../services/firebase';
 import { GemmaBriefView } from '../GemmaBriefView';
@@ -34,6 +40,8 @@ interface Props {
   analysisError?: string | null;
   onRetryAnalysis?: () => void;
   onVoiceFullscreenChange?: (active: boolean) => void;
+  agentSessionId?: string;
+  onExecuteAgentActions?: (actions: AgentUiAction[]) => void;
 }
 
 interface VoiceTranscriptItem {
@@ -96,10 +104,12 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
     analysisError = null,
     onRetryAnalysis,
     onVoiceFullscreenChange,
+    agentSessionId = 'default',
+    onExecuteAgentActions,
   }) => {
     const { user } = useFirebaseAuth();
 
-    const [subMode, setSubMode] = useState<'chat' | 'brief'>('chat');
+    const [subMode, setSubMode] = useState<'chat' | 'agent' | 'brief'>('chat');
     const [voiceOpen, setVoiceOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessageItem[]>([]);
     const [input, setInput] = useState('');
@@ -107,6 +117,13 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
     const [chatError, setChatError] = useState<string | null>(null);
     const sessionIdRef = useRef<string>(`session_${Date.now()}`);
     const threadRef = useRef<HTMLDivElement>(null);
+    const requestAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+      return () => {
+        requestAbortRef.current?.abort();
+      };
+    }, []);
 
     // Live Voice state
     const [voiceStatus, setVoiceStatus] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
@@ -182,7 +199,8 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         const text = (promptOverride ?? input).trim();
         if (!text || sending) return;
 
-        const targetMode: AssistantMode = modeOverride ?? 'standard';
+        const targetMode: AssistantMode =
+          modeOverride ?? (subMode === 'agent' ? 'agent' : 'standard');
 
         const userMsg: ChatMessageItem = {
           id: `u_${Date.now()}`,
@@ -198,13 +216,56 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         setSending(true);
         setChatError(null);
 
+        requestAbortRef.current?.abort();
+        const controller = new AbortController();
+        requestAbortRef.current = controller;
+
         try {
+          if (targetMode === 'agent') {
+            const agentRes = await sendOrbisAgentChat({
+              message: text,
+              sessionId: agentSessionId,
+              history: nextHistory,
+              locationContext: {
+                placeName: locationContext.placeName,
+                latitude: locationContext.latitude,
+                longitude: locationContext.longitude,
+                riskScore: locationContext.riskScore,
+                riskLevel: locationContext.riskLevel,
+                riskLabel: locationContext.riskLabel,
+                spectralIndex: locationContext.spectralIndex,
+              },
+              signal: controller.signal,
+            });
+
+            if (controller.signal.aborted) return;
+
+            if (agentRes.actions.length > 0) {
+              onExecuteAgentActions?.(agentRes.actions);
+            }
+
+            const modelMsg: ChatMessageItem = {
+              id: `m_${Date.now()}`,
+              role: 'model',
+              text: agentRes.reply,
+              mode: 'agent',
+              model: agentRes.model,
+              steps: agentRes.steps,
+              actions: agentRes.actions,
+              createdAt: Date.now(),
+            };
+            setMessages((prev) => [...prev, modelMsg]);
+            return;
+          }
+
           const res = await sendAssistantChat({
             message: text,
             history: nextHistory,
             mode: targetMode,
             locationContext,
           });
+
+          if (controller.signal.aborted) return;
 
           const modelMsg: ChatMessageItem = {
             id: `m_${Date.now()}`,
@@ -231,15 +292,28 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
             }).catch(() => {});
           }
         } catch (err: any) {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
           setChatError(normalizeUnavailableLabel(err?.message) || 'Donnée indisponible');
         } finally {
+          if (requestAbortRef.current === controller) {
+            requestAbortRef.current = null;
+          }
           setSending(false);
         }
       },
-      [input, sending, messages, locationContext, user]
+      [input, sending, subMode, messages, agentSessionId, locationContext, onExecuteAgentActions, user]
     );
 
+    const handleCancelRequest = useCallback(() => {
+      requestAbortRef.current?.abort();
+      requestAbortRef.current = null;
+      setSending(false);
+    }, []);
+
     const handleClearChat = useCallback(() => {
+      requestAbortRef.current?.abort();
+      requestAbortRef.current = null;
+      setSending(false);
       setMessages([]);
       setChatError(null);
       sessionIdRef.current = `session_${Date.now()}`;
@@ -505,6 +579,27 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
       ];
     }, [locationContext.placeName]);
 
+    const agentQuickPrompts = useMemo(() => {
+      const place = locationContext.placeName || 'Marrakech';
+      return [
+        {
+          label: `Explorer ${place} (3D + NDVI)`,
+          subtitle: 'Carte, 3D, indice végétation & bilan',
+          prompt: `Déplace la carte vers ${place}, active le mode 3D, applique NDVI et résume les mesures climat et sol.`,
+        },
+        {
+          label: 'Sismicité & pédologie Etna',
+          subtitle: 'USGS, SoilGrids et couche satellite',
+          prompt: `Localise le volcan Etna, interroge USGS et SoilGrids et affiche un indice adapté sur la carte.`,
+        },
+        {
+          label: 'Audit complet de la zone',
+          subtitle: 'État live + analyse sciences de la Terre',
+          prompt: `Lis l'état actuel de la carte et exécute un diagnostic complet climat, sol et biodiversité.`,
+        },
+      ];
+    }, [locationContext.placeName]);
+
     // Dedicated Fullscreen Mobile Live Voice Mode (hides bottom nav & eliminates form clutter)
     if (voiceOpen) {
       const liveStateLabel =
@@ -688,12 +783,12 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         aria-label="Assistant IA Mobile"
         className="h-full flex flex-col min-h-0 overflow-hidden bg-[#050811]"
       >
-        {/* Compact 2-Tab Segmented Control (Chat | Brief) + Direct Clear Button */}
+        {/* Compact 3-Tab Segmented Control (Chat | Agent | Brief) + Direct Clear Button */}
         <div className="px-3 pt-2 pb-2 border-b border-white/[0.07] shrink-0 flex items-center gap-2">
           <div
             role="tablist"
             aria-label="Modes de l'Assistant Mobile"
-            className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]"
+            className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]"
           >
             <button
               type="button"
@@ -712,6 +807,21 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
             <button
               type="button"
               role="tab"
+              onClick={() => setSubMode('agent')}
+              aria-selected={subMode === 'agent'}
+              data-testid="phone-assistant-agent-tab"
+              className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 px-2 min-w-0 phi-transition ${
+                subMode === 'agent'
+                  ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/40'
+                  : 'text-slate-400'
+              }`}
+            >
+              <MorphIcon icon={Bot} size={13} reducedMotion="user" />
+              <span>Agent</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               onClick={() => setSubMode('brief')}
               aria-selected={subMode === 'brief'}
               className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 px-2 min-w-0 phi-transition ${
@@ -725,7 +835,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
             </button>
           </div>
 
-          {subMode === 'chat' && (
+          {subMode !== 'brief' && (
             <button
               type="button"
               onClick={handleClearChat}
@@ -762,28 +872,57 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                 <div className="min-h-full flex flex-col justify-center gap-5 py-3">
                   {/* Centered Compact Welcome Block */}
                   <div className="text-center space-y-2 px-2">
-                    <div className="w-11 h-11 rounded-2xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center mx-auto text-sky-300">
-                      <MorphIcon icon={Sparkles} size={20} strokeWidth={1.8} reducedMotion="user" />
+                    <div
+                      className={`w-11 h-11 rounded-2xl border flex items-center justify-center mx-auto ${
+                        subMode === 'agent'
+                          ? 'bg-violet-500/12 border-violet-400/25 text-violet-300'
+                          : 'bg-sky-500/12 border-sky-400/25 text-sky-300'
+                      }`}
+                    >
+                      <MorphIcon
+                        icon={subMode === 'agent' ? Bot : Sparkles}
+                        size={20}
+                        strokeWidth={1.8}
+                        reducedMotion="user"
+                      />
                     </div>
                     <h2 className="text-[15px] font-bold text-white">
-                      Copilote {APP_BRAND.name}
+                      {subMode === 'agent' ? `Agent ${APP_BRAND.name}` : `Copilote ${APP_BRAND.name}`}
                     </h2>
                     <p className="text-xs text-slate-400 leading-relaxed max-w-[280px] mx-auto">
-                      Interrogez les données satellitaires et terrain
-                      {locationContext.placeName ? ` de ${locationContext.placeName}` : ''} par écrit ou à la voix.
+                      {subMode === 'agent'
+                        ? `Pilotez la carte, les couches Sentinel-2 et les diagnostics terrain${
+                            locationContext.placeName ? ` de ${locationContext.placeName}` : ''
+                          }.`
+                        : `Interrogez les données satellitaires et terrain${
+                            locationContext.placeName ? ` de ${locationContext.placeName}` : ''
+                          } par écrit ou à la voix.`}
                     </p>
                   </div>
 
                   {/* Stacked Touch-Friendly Starter Prompts (zero horizontal clipping) */}
                   <div className="space-y-2" data-testid="mobile-chat-suggestions">
-                    {quickPrompts.map((qp) => (
+                    {(subMode === 'agent' ? agentQuickPrompts : quickPrompts).map((qp) => (
                       <button
                         key={qp.label}
                         type="button"
-                        onClick={() => handleSendMessage(qp.prompt)}
-                        className="w-full min-h-[54px] text-left px-3.5 py-2.5 rounded-2xl spatial-card active:bg-sky-400/15 active:border-sky-400/40 phi-transition"
+                        onClick={() =>
+                          handleSendMessage(
+                            qp.prompt,
+                            subMode === 'agent' ? 'agent' : undefined
+                          )
+                        }
+                        className={`w-full min-h-[54px] text-left px-3.5 py-2.5 rounded-2xl spatial-card phi-transition ${
+                          subMode === 'agent'
+                            ? 'active:bg-violet-400/15 active:border-violet-400/40'
+                            : 'active:bg-sky-400/15 active:border-sky-400/40'
+                        }`}
                       >
-                        <span className="text-[12.5px] font-semibold text-sky-200 block">
+                        <span
+                          className={`text-[12.5px] font-semibold block ${
+                            subMode === 'agent' ? 'text-violet-200' : 'text-sky-200'
+                          }`}
+                        >
                           {qp.label}
                         </span>
                         <span className="text-[11px] text-slate-400 block mt-0.5">
@@ -801,6 +940,32 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                       msg.role === 'user' ? 'items-end' : 'items-start'
                     }`}
                   >
+                    {msg.steps && msg.steps.length > 0 && (
+                      <div className="max-w-[92%] w-full rounded-xl bg-white/[0.03] border border-white/[0.08] p-2 space-y-1">
+                        {msg.steps.map((step) => (
+                          <div
+                            key={step.id}
+                            className="flex items-center gap-1.5 text-[11px] text-slate-300"
+                          >
+                            <MorphIcon
+                              icon={step.status === 'error' ? AlertTriangle : Terminal}
+                              size={11}
+                              className={
+                                step.status === 'error'
+                                  ? 'text-rose-400 shrink-0'
+                                  : 'text-violet-300 shrink-0'
+                              }
+                              reducedMotion="user"
+                            />
+                            <span className="font-semibold text-white shrink-0">
+                              {formatAgentToolLabel(step)}
+                            </span>
+                            <span className="text-slate-400 truncate flex-1">{step.summary}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     <div
                       className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${
                         msg.role === 'user'
@@ -810,6 +975,20 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                     >
                       {msg.role === 'model' ? <ChatMarkdown content={msg.text} /> : msg.text}
                     </div>
+
+                    {msg.actions && msg.actions.length > 0 && (
+                      <div className="max-w-[92%] flex flex-wrap gap-1.5">
+                        {msg.actions.map((act) => (
+                          <span
+                            key={act.id}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] text-emerald-200"
+                          >
+                            <MorphIcon icon={Check} size={10} reducedMotion="user" />
+                            <span>{formatAgentActionLabel(act)}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {msg.sources && msg.sources.length > 0 && (
                       <div className="max-w-[92%] w-full space-y-1.5">
@@ -859,9 +1038,19 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               )}
 
               {sending && (
-                <div className="flex items-center gap-2 text-xs text-sky-300 px-1 py-1">
-                  <MorphIcon icon={Loader2} size={14} className="animate-spin" reducedMotion="user" />
-                  <span>Analyse en cours...</span>
+                <div className="flex items-center justify-between gap-2 text-xs text-sky-300 px-1 py-1">
+                  <span className="inline-flex items-center gap-2">
+                    <MorphIcon icon={Loader2} size={14} className="animate-spin" reducedMotion="user" />
+                    <span>Analyse en cours...</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCancelRequest}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] active:bg-white/[0.14] px-2.5 py-1 text-[11px] font-medium text-slate-200"
+                  >
+                    <MorphIcon icon={X} size={11} reducedMotion="user" />
+                    <span>Annuler</span>
+                  </button>
                 </div>
               )}
 
@@ -897,7 +1086,11 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Poser une question..."
+                placeholder={
+                  subMode === 'agent'
+                    ? 'Commande Agent Orbis...'
+                    : 'Poser une question...'
+                }
                 aria-label="Message pour l'assistant IA"
                 disabled={sending}
                 className="flex-1 min-h-[44px] px-3.5 rounded-full bg-white/[0.05] border border-white/15 focus:border-sky-400/50 focus:outline-none text-[13px] text-white placeholder-slate-400 min-w-0"

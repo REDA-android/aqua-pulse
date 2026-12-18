@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide';
 import {
+  AgentUiAction,
   AlphaEarthLiveResult,
   AnalysisResponse,
   AoiDrawMode,
@@ -52,7 +53,9 @@ import {
   fetchLiveSpectralTile,
   fetchNasaSoilHeatmap,
   geocodePlace,
+  pollAgentActions,
   runHydricAnalysis,
+  syncAgentState,
   updateCachedAnalysisBrief,
   updateCachedAnalysisEarthScience,
   verifyGeeCloudConnection,
@@ -120,6 +123,8 @@ import { pickDefaultCompareIndex } from './utils/spectralCompare';
 import type { SpectralScope } from './utils/spectralAdvisor';
 import { shouldShowMobileSplashOnInit } from './utils/mobileIntro';
 import { PhoneIntroOverlay } from './components/phone/PhoneIntroOverlay';
+import { parseCoordinatesInput } from './utils/quickSearch';
+import { filterNewAgentActions } from './utils/agentActions';
 
 const DEFAULT_GEE_CLOUD_PROJECT = 'openclaw-bot-494215';
 
@@ -519,7 +524,8 @@ export const App: React.FC = () => {
       lon: number,
       name?: string,
       idxOverride?: string,
-      forceRefresh = false
+      forceRefresh = false,
+      preserveTab = false
     ) => {
       const reqId = ++analysisReqIdRef.current;
       const targetIdx = idxOverride ?? activeSpectralIndex;
@@ -549,7 +555,9 @@ export const App: React.FC = () => {
         if (analysisReqIdRef.current !== reqId) return;
 
         setAnalysis(res);
-        setActiveTab('telemetry');
+        if (!preserveTab) {
+          setActiveTab('telemetry');
+        }
         if (overlayMode === 'spectral' || compareMode) {
           loadSpectralTileFor(lat, lon, targetIdx);
         }
@@ -1094,14 +1102,14 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     [geeCloud.mode, selectedCoords, handleExecuteGeeScript, viewport.isPhone]
   );
 
-  // Debounced place suggestions while typing (3+ chars)
+  // Debounced place suggestions while typing (3+ chars, skipped for coordinate pairs)
   useEffect(() => {
     const trimmed = query.trim();
     if (suppressNextSuggestRef.current) {
       suppressNextSuggestRef.current = false;
       return;
     }
-    if (trimmed.length < 3) {
+    if (trimmed.length < 3 || parseCoordinatesInput(trimmed)) {
       setSearchResults([]);
       return;
     }
@@ -1122,10 +1130,34 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     };
   }, [query]);
 
+  const handleQuickSelectLocation = useCallback(
+    (lat: number, lon: number, label: string) => {
+      suppressNextSuggestRef.current = true;
+      setSearchResults([]);
+      void executeAnalysis(lat, lon, label);
+    },
+    [executeAnalysis]
+  );
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
+
+    const directCoords = parseCoordinatesInput(trimmed);
+    if (directCoords) {
+      suppressNextSuggestRef.current = true;
+      setSearchResults([]);
+      setError(null);
+      setQuery(directCoords.formatted);
+      void executeAnalysis(
+        directCoords.latitude,
+        directCoords.longitude,
+        directCoords.label
+      );
+      return;
+    }
+
     setSearching(true);
     setError(null);
     try {
@@ -1133,7 +1165,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
         searchResults.length > 0 ? searchResults : await geocodePlace(trimmed);
       if (found.length === 0) {
         setSearchResults([]);
-        setError('Aucun lieu trouvé. Essayez une ville, un lac ou un barrage.');
+        setError('Aucun lieu ou formation trouvé. Essayez des coordonnées (ex : 31.63, -7.99) ou un site.');
         return;
       }
       const first = found[0];
@@ -1237,6 +1269,126 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     setSheetDetent('major');
     setLandscapeSplitMode((prev) => (prev === 'map-only' ? 'map-major' : prev));
   }, []);
+
+  // --- Orbis Live Agent Bridge & UI Action Executor ---
+  const [agentSessionId] = useState(
+    () => `orbis_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const executedAgentActionIdsRef = useRef<Set<string>>(new Set());
+
+  const handleExecuteAgentActions = useCallback(
+    (rawActions: AgentUiAction[]) => {
+      const actions = filterNewAgentActions(rawActions, executedAgentActionIdsRef.current);
+      if (actions.length === 0) return;
+
+      const flyAction = actions.find((a) => a.type === 'fly_to');
+      const spectralAction = actions.find((a) => a.type === 'apply_spectral_index');
+
+      for (const action of actions) {
+        if (action.type === 'reset_zone') {
+          handleReset();
+        } else if (action.type === 'fly_to') {
+          if (action.analyze !== false) {
+            void executeAnalysis(
+              action.latitude,
+              action.longitude,
+              action.placeName,
+              spectralAction?.index,
+              false,
+              true
+            );
+          } else {
+            setSelectedCoords({
+              lat: action.latitude,
+              lon: action.longitude,
+              name: action.placeName,
+            });
+          }
+        } else if (action.type === 'set_basemap') {
+          setBasemap(action.basemap);
+        } else if (action.type === 'set_view_mode') {
+          setViewMode(action.viewMode);
+        } else if (action.type === 'apply_spectral_index') {
+          const target = flyAction
+            ? { lat: flyAction.latitude, lon: flyAction.longitude }
+            : resolveSpectralTarget(action.scope);
+          setBiDateCompare(null);
+          setSpectralApplySeq((s) => s + 1);
+          void loadSpectralTileFor(target.lat, target.lon, action.index, action.scope);
+        } else if (action.type === 'open_tab') {
+          setActiveTab(action.tab);
+          setDockOpen(true);
+          if (viewport.isPhone) {
+            setSheetDetent('major');
+          }
+          setLandscapeSplitMode((prev) => (prev === 'map-only' ? 'map-major' : prev));
+        }
+      }
+    },
+    [
+      handleReset,
+      executeAnalysis,
+      resolveSpectralTarget,
+      loadSpectralTileFor,
+      viewport.isPhone,
+    ]
+  );
+
+  // Publish compact live session snapshot so external Antigravity / MCP agents can read active state
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void syncAgentState({
+        sessionId: agentSessionId,
+        selectedCoords,
+        mapCenter: mapCenterRef.current,
+        basemap,
+        viewMode,
+        activeSpectralIndex,
+        overlayMode,
+        activeTab,
+        placeName: analysis?.location.name || selectedCoords?.name,
+        riskScore: analysis?.risk.score ?? null,
+        riskLevel: analysis?.risk.level ?? null,
+        riskLabel: analysis?.risk.label ?? null,
+        aoiName: activeAoi?.name ?? null,
+        aoiAreaKm2: activeAoi?.areaKm2 ?? null,
+      });
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [
+    agentSessionId,
+    selectedCoords,
+    basemap,
+    viewMode,
+    activeSpectralIndex,
+    overlayMode,
+    activeTab,
+    analysis?.location.name,
+    analysis?.risk.score,
+    analysis?.risk.level,
+    analysis?.risk.label,
+    activeAoi?.name,
+    activeAoi?.areaKm2,
+  ]);
+
+  // Poll pending UI actions pushed via POST /api/agent/actions (from external Antigravity / MCP client)
+  useEffect(() => {
+    let active = true;
+    const poll = async () => {
+      if (!active || (typeof document !== 'undefined' && document.hidden)) return;
+      const incoming = await pollAgentActions(agentSessionId);
+      if (active && incoming.length > 0) {
+        handleExecuteAgentActions(incoming);
+      }
+    };
+    const interval = window.setInterval(() => {
+      void poll();
+    }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [agentSessionId, handleExecuteAgentActions]);
 
   const handleImportAoiGeoJson = useCallback(
     (file: File) => {
@@ -1568,6 +1720,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             briefLoading={isLoading || briefLoading}
             analysisError={analysisError}
             onRetryAnalysis={handleRetryAnalysis}
+            agentSessionId={agentSessionId}
+            onExecuteAgentActions={handleExecuteAgentActions}
           />
         )}
       </div>
@@ -1586,6 +1740,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
         analysisError={analysisError}
         onRetryAnalysis={handleRetryAnalysis}
         onVoiceFullscreenChange={setPhoneVoiceFullscreen}
+        agentSessionId={agentSessionId}
+        onExecuteAgentActions={handleExecuteAgentActions}
       />
     </React.Suspense>
   );
@@ -1939,6 +2095,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onChangeQuery={setQuery}
             searching={searching}
             onSubmitSearch={handleSearch}
+            searchResults={searchResults}
+            onQuickSelectLocation={handleQuickSelectLocation}
             searchDropdowns={searchDropdowns}
             authButton={authButton}
             ecoButton={ecoButton}

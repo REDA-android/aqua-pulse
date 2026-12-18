@@ -812,67 +812,9 @@ html[data-perf-tier='lite'] .aq-liquid-backdrop {
   font-weight: 600;
 }
 
-/* Unified Phone Map Top Header Capsules (Brand pill + Grouped 3-action Glass dock) */
-:is(.aq-phone-top-brand, .aq-phone-top-dock).lg-glass {
-  --lg-glass: var(--lg-field-glass);
-  --lg-glass-active: var(--lg-field-glass-active);
-  --lg-saturate: var(--lg-field-saturate);
-  --lg-gain: var(--lg-field-gain);
-  --lg-rim-shine: var(--lg-field-shine);
-  --lg-rim-lit: along;
-  border-radius: 9999px;
-}
-
-:is(.aq-phone-top-brand, .aq-phone-top-dock).lg-glass[data-rim] {
-  box-shadow:
-    inset 0 4px 10px var(--lg-field-inner),
-    0 0 0 0.5px var(--lg-field-outline),
-    1.5px 0 0 -0.5px var(--lg-field-shade),
-    -1.5px 0 0 -0.5px var(--lg-field-shade),
-    0 6px 20px -4px var(--lg-drop);
-}
-
-.aq-phone-top-dock.lg-glass > .aq-glisse-btn.lg-button {
-  height: 36px !important;
-  min-width: 36px;
-  border-radius: 9999px;
-  font-size: 11px;
-  transition:
-    background-color 160ms ease,
-    transform 160ms var(--motion-phi-curve),
-    box-shadow 160ms ease;
-}
-
-.aq-phone-top-dock.lg-glass > .aq-glisse-btn.lg-button[data-icon="only"] {
-  width: 36px;
-  padding: 0 !important;
-}
-
-.aq-phone-top-dock.lg-glass > .aq-glisse-btn.lg-button:not([data-icon="only"]) {
-  padding-inline: 10px !important;
-  gap: 5px;
-}
-
-.aq-phone-top-dock.lg-glass > .aq-glisse-btn.lg-button:not([data-variant="filled"]) {
-  background-color: transparent;
-  background-image: none;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-.aq-phone-top-dock.lg-glass > .aq-glisse-btn.lg-button:not([data-variant="filled"]):is(:hover, :active, [data-pressed]) {
-  background-color: var(--lg-within-active);
-}
-
-.aq-phone-top-dock.lg-glass > .aq-glisse-btn.lg-button[data-variant="filled"] {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 2px 8px rgba(2, 6, 18, 0.36);
-}
-
-.aq-phone-top-dock.lg-glass > .aq-glisse-btn.lg-button:active {
-  transform: scale(0.94);
+/* Phone Map Top-Right Liquid Glass Buttons: uniform 44px concentric circle/pill geometry */
+.aq-phone-top-actions > .aq-glisse-btn.lg-button {
+  --lg-control-size: 44px;
 }
 
 /* Full-width Glisse Slider */

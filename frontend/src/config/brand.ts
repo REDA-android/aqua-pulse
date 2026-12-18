@@ -1,22 +1,22 @@
 /**
- * Shared client-side brand identity configuration for TERRA-PULSE.
+ * Shared client-side brand identity configuration for Orbis.
  * Single source of truth for visible UI wordmarks, splash screen labels,
  * export filenames, and report headers.
  */
 export const APP_BRAND = {
-  name: 'TERRA-PULSE',
-  initials: 'TP',
-  slug: 'terra-pulse',
-  compactSlug: 'terrapulse',
-  subtitleFr: 'Intelligence hydrique spatiale',
-  subtitleEn: 'Spatial Hydric Intelligence',
-  documentTitle: 'TERRA-PULSE — Spatial Hydric Intelligence',
-  pdfHeaderLine: 'TERRA-PULSE | RAPPORT SCIENTIFIQUE HYDRIQUE & SPECTRAL',
+  name: 'Orbis',
+  initials: 'OB',
+  slug: 'orbis',
+  compactSlug: 'orbis',
+  subtitleFr: 'Géosciences & observation planétaire',
+  subtitleEn: 'Planetary & Geological Intelligence',
+  documentTitle: 'Orbis — Planetary & Geological Intelligence',
+  pdfHeaderLine: 'ORBIS | RAPPORT GÉOSCIENCES & ANALYSE SPECTRALE',
   pdfFooterSources:
-    'TERRA-PULSE | Sources : NASA POWER, NASA GIBS SMAP L4, Open-Meteo/WeatherNext, Sentinel-2, SoilGrids, GBIF',
-  defaultChatSessionTitle: 'Session TERRA-PULSE',
-  spectralOverlayName: 'TERRA-PULSE Spectral Overlay',
-  voiceFallbackLabel: 'TERRA-PULSE · Audio temps réel',
+    'Orbis | Sources : Sentinel-2, AlphaEarth 64D, NASA POWER, SoilGrids, USGS, GBIF',
+  defaultChatSessionTitle: 'Session Orbis',
+  spectralOverlayName: 'Orbis Spectral Overlay',
+  voiceFallbackLabel: 'Orbis · Audio temps réel',
 } as const;
 
 export function slugifyExportSegment(raw: string, fallback = 'zone', maxLength = 42): string {

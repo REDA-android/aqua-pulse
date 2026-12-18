@@ -1,35 +1,33 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { Button, Glass, Spinner, TabBar } from 'glisse';
+import { Button, Spinner, TabBar } from 'glisse';
 import { MorphIcon } from 'morphicons/react';
 import {
   Activity,
-  BarChart3,
-  ChevronDown,
   ChevronLeft,
-  Crosshair,
   Database,
-  FolderOpen,
   Layers,
   Loader2,
   Map,
   MessageSquare,
-  Pentagon,
   RotateCcw,
   Satellite,
   Search,
-  Square,
-  Trash2,
-  Upload,
-  UploadCloud,
+  X,
 } from 'lucide';
-import { AnalysisResponse, AoiDrawMode, AoiPolygon, BasemapId, StudioTab } from '../../types';
+import {
+  AnalysisResponse,
+  AoiDrawMode,
+  AoiPolygon,
+  BasemapId,
+  GeocodeResult,
+  StudioTab,
+} from '../../types';
 import { SheetDetent } from '../../utils/viewportLayout';
 import { PHONE_BAR_SPRING, PhoneBarVisualMode } from '../../utils/mobileNavBehavior';
 import { usePhoneBarInteraction } from '../../hooks/usePhoneBarInteraction';
-import { APP_BRAND } from '../../config/brand';
-import { LiquidGlassSurface } from '../LiquidGlassSurface';
 import { PhoneBasemapSheet } from './PhoneBasemapSheet';
+import { PhoneQuickSearchPopover } from './PhoneQuickSearchPopover';
 
 interface Props {
   viewportWidth: number;
@@ -60,6 +58,8 @@ interface Props {
   onChangeQuery: (q: string) => void;
   searching: boolean;
   onSubmitSearch: (e: React.FormEvent) => void;
+  searchResults: GeocodeResult[];
+  onQuickSelectLocation: (lat: number, lon: number, label: string) => void;
   searchDropdowns: React.ReactNode;
   authButton: React.ReactNode;
   gpsBusy: boolean;
@@ -92,13 +92,6 @@ const TAB_TITLES: Record<StudioTab, string> = {
   lab: 'Labo Science',
   assistant: 'Assistant IA',
 };
-
-function scoreBadgeTone(level?: AnalysisResponse['risk']['level']): string {
-  if (level === 'CRITICAL') return 'bg-rose-500/20 text-rose-200 border-rose-400/40';
-  if (level === 'HIGH') return 'bg-amber-500/20 text-amber-200 border-amber-400/40';
-  if (level === 'MODERATE') return 'bg-yellow-500/20 text-yellow-100 border-yellow-400/40';
-  return 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40';
-}
 
 /**
  * Independent Mobile-Only Shell (< 768px):
@@ -136,7 +129,8 @@ export const PhoneShell: React.FC<Props> = React.memo(
     onChangeQuery,
     searching,
     onSubmitSearch,
-    searchDropdowns,
+    searchResults,
+    onQuickSelectLocation,
     authButton,
     gpsBusy,
     onGps,
@@ -157,8 +151,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
     onBarModeChange,
     ecoButton,
   }) => {
-    const [mapSheetExpanded, setMapSheetExpanded] = useState(false);
-    const searchInputRef = useRef<HTMLInputElement>(null);
+    const [quickSearchOpen, setQuickSearchOpen] = useState(false);
     const geoJsonInputRef = useRef<HTMLInputElement>(null);
 
     const isMapView = sheetDetent === 'compact';
@@ -167,7 +160,6 @@ export const PhoneShell: React.FC<Props> = React.memo(
       barMode,
       navMetrics,
       barMotionTarget,
-      fabMotionTarget,
       showCompactPill,
       setUserMinimized,
       expandBar,
@@ -185,25 +177,24 @@ export const PhoneShell: React.FC<Props> = React.memo(
       voiceFullscreenActive,
       splashActive,
       basemapPickerOpen,
-      mapSheetExpanded,
+      mapSheetExpanded: quickSearchOpen,
       aoiDrawModeActive: aoiDrawMode !== 'none',
       isMapInteracting,
       onBarModeChange,
     });
 
-    // Auto-collapse the map bottom sheet when user begins drawing an AOI polygon/rectangle
+    // Auto-collapse quick search popover when drawing AOI, leaving map view, or opening basemap sheet
     useEffect(() => {
       if (aoiDrawMode !== 'none') {
-        setMapSheetExpanded(false);
+        setQuickSearchOpen(false);
       }
     }, [aoiDrawMode]);
 
-    // Collapse the map bottom sheet when leaving map view
     useEffect(() => {
-      if (!isMapView) {
-        setMapSheetExpanded(false);
+      if (!isMapView || basemapPickerOpen) {
+        setQuickSearchOpen(false);
       }
-    }, [isMapView]);
+    }, [isMapView, basemapPickerOpen]);
 
     const locationTitle =
       analysis?.location.name ||
@@ -216,7 +207,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
       const file = e.target.files?.[0];
       if (file) {
         onImportAoiGeoJson(file);
-        setMapSheetExpanded(false);
+        setQuickSearchOpen(false);
       }
       e.target.value = '';
     };
@@ -279,39 +270,53 @@ export const PhoneShell: React.FC<Props> = React.memo(
           aria-hidden="true"
         />
 
-        {/* 1. VUE CARTE — UNIFIED LIQUID GLASS TOP EDGE (Brand Capsule + Grouped Action Dock) */}
+        {/* 1. VUE CARTE — CLEAN TOP-RIGHT LIQUID GLASS CONTROLS (Brand pill temporarily hidden) */}
         {isMapView && !voiceFullscreenActive && !splashActive && (
           <header
             role="banner"
-            className={`fixed left-3 right-3 z-30 pointer-events-none flex items-center justify-between gap-2 ${
+            className={`fixed left-3 right-3 z-30 pointer-events-none flex items-center justify-end gap-2 ${
               gmpQuotaExceeded ? 'top-12' : 'top-3'
             }`}
           >
-            {/* Left Brand Capsule: Unified Glisse Liquid Glass matching bottom TabBar */}
-            <Glass className="aq-phone-top-brand pointer-events-auto h-11 px-3.5 rounded-full inline-flex items-center gap-2 min-w-0">
-              <span
-                aria-hidden="true"
-                className={`w-2 h-2 rounded-full shrink-0 transition-colors duration-300 ${
-                  isLoading
-                    ? 'bg-sky-400 animate-pulse shadow-[0_0_8px_rgba(56,189,248,0.9)]'
-                    : analysis
-                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
-                    : 'bg-sky-400/90 shadow-[0_0_6px_rgba(56,189,248,0.55)]'
-                }`}
+            <div className="aq-phone-top-actions pointer-events-auto flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant={quickSearchOpen ? 'filled' : 'glass'}
+                tint={quickSearchOpen ? '#0284c7' : undefined}
+                size="lg"
+                onClick={() => {
+                  setQuickSearchOpen((v) => !v);
+                }}
+                aria-haspopup="dialog"
+                aria-expanded={quickSearchOpen}
+                aria-label="Rechercher un lieu, coordonnées, formations et outils AOI"
+                data-testid="phone-quick-search-btn"
+                icon={
+                  <MorphIcon
+                    icon={quickSearchOpen ? X : isLoading ? Loader2 : Search}
+                    size={15}
+                    className={
+                      quickSearchOpen
+                        ? 'text-white'
+                        : isLoading
+                        ? 'animate-spin text-sky-400'
+                        : 'text-sky-400'
+                    }
+                    reducedMotion="user"
+                  />
+                }
+                className="aq-glisse-btn !h-11 shrink-0"
               />
-              <span className="text-[11.5px] font-extrabold tracking-[0.04em] text-white/95 whitespace-nowrap truncate drop-shadow-[0_1px_2px_rgba(2,6,18,0.5)]">
-                {APP_BRAND.name}
-              </span>
-            </Glass>
 
-            {/* Right Grouped Control Dock: Calques & 3D + Éco + Auth on one continuous Liquid Glass pill */}
-            <Glass className="aq-phone-top-dock pointer-events-auto h-11 p-1 rounded-full inline-flex items-center gap-0.5 shrink-0">
               <Button
                 type="button"
                 variant={viewMode === '3d' ? 'filled' : 'glass'}
                 tint={viewMode === '3d' ? '#0284c7' : undefined}
                 size="lg"
-                onClick={onOpenBasemapPicker}
+                onClick={() => {
+                  setQuickSearchOpen(false);
+                  onOpenBasemapPicker();
+                }}
                 aria-haspopup="dialog"
                 aria-expanded={basemapPickerOpen}
                 aria-label="Ouvrir Calques et 3D"
@@ -324,331 +329,44 @@ export const PhoneShell: React.FC<Props> = React.memo(
                     reducedMotion="user"
                   />
                 }
-                className="aq-glisse-btn shrink-0"
+                className="aq-glisse-btn !h-11 shrink-0"
               >
                 {viewMode === '3d' ? '3D' : undefined}
               </Button>
 
               {ecoButton}
               {authButton}
-            </Glass>
+            </div>
           </header>
         )}
 
-        {/* 2. VUE CARTE — LIQUID GLASS CIRCULAR ACTION FAB (Explorer une zone / AOI / GPS) */}
-        {isMapView && !voiceFullscreenActive && !splashActive && aoiDrawMode === 'none' && !mapSheetExpanded && (
-          <motion.div
-            initial={false}
-            animate={fabMotionTarget}
-            transition={{
-              scale: PHONE_BAR_SPRING,
-              y: PHONE_BAR_SPRING,
-              opacity: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
-            }}
-            style={{
-              bottom: `calc(${navMetrics.overlayBottomPx}px + env(safe-area-inset-bottom))`,
-              transformOrigin: '100% 100%',
-            }}
-            className="fixed right-3 z-30 pointer-events-auto will-change-transform"
-          >
-            <Button
-              type="button"
-              variant="glass"
-              size="lg"
-              onClick={() => setMapSheetExpanded(true)}
-              aria-haspopup="dialog"
-              aria-expanded={false}
-              aria-label="Rechercher un lieu, outils AOI et résumé de la zone"
-              data-testid="phone-map-action-btn"
-              style={{
-                width: `${navMetrics.fabSizePx}px`,
-                height: `${navMetrics.fabSizePx}px`,
-                padding: 0,
-                borderRadius: '9999px',
-              }}
-              icon={
-                <MorphIcon
-                  icon={isLoading ? Loader2 : Search}
-                  size={18}
-                  className={isLoading ? 'animate-spin text-sky-400' : 'text-sky-400'}
-                  reducedMotion="user"
-                />
-              }
-              className="aq-glisse-btn !p-0 !rounded-full aspect-square shrink-0"
-            />
-          </motion.div>
-        )}
-
-        {isMapView && !voiceFullscreenActive && !splashActive && aoiDrawMode === 'none' && mapSheetExpanded && (
-          <>
-            <button
-              type="button"
-              aria-label="Fermer le panneau d'actions de la carte"
-              onClick={() => setMapSheetExpanded(false)}
-              className="fixed inset-0 z-20 bg-black/30 backdrop-blur-[2px]"
-            />
-            <LiquidGlassSurface
-              cornerRadius={24}
-              bezelWidth={20}
-              tone="elevated"
-              overflowVisible
-              role="region"
-              aria-label="Actions rapides et résumé de la carte"
-              data-testid="phone-map-bottom-sheet"
-              data-expanded="true"
-              style={{
-                bottom: `calc(${navMetrics.overlayBottomPx}px + env(safe-area-inset-bottom))`,
-              }}
-              className="fixed inset-x-2.5 z-30 shadow-[0_-12px_36px_rgba(0,0,0,0.72)] phi-enter-up"
-            >
-              {/* Compact Sheet Header */}
-              <div className="px-3 pt-1.5 pb-2">
-                <button
-                  type="button"
-                  onClick={() => setMapSheetExpanded(false)}
-                  aria-label="Replier la feuille de la carte"
-                  className="w-full flex flex-col items-center pb-1.5 focus:outline-none"
-                >
-                  <span className="w-9 h-1 rounded-full bg-white/25" aria-hidden="true" />
-                </button>
-
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="flex-1 min-w-0 flex items-center gap-2.5 min-h-[40px]">
-                    {analysis ? (
-                      <span
-                        className={`h-9 min-w-[44px] px-2 rounded-xl border font-mono text-xs font-bold tabular-nums inline-flex items-center justify-center shrink-0 ${scoreBadgeTone(
-                          analysis.risk.level
-                        )}`}
-                      >
-                        {Math.round(analysis.risk.score)}
-                      </span>
-                    ) : (
-                      <span className="w-9 h-9 rounded-xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
-                        <MorphIcon
-                          icon={isLoading ? Loader2 : Search}
-                          size={16}
-                          className={isLoading ? 'animate-spin' : ''}
-                          reducedMotion="user"
-                        />
-                      </span>
-                    )}
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-bold text-white truncate leading-tight">
-                        {locationTitle || 'Explorer une zone'}
-                      </p>
-                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                        {isLoading
-                          ? 'Analyse satellitaire en cours...'
-                          : analysis
-                          ? `${analysis.risk.label} · ${analysis.risk.score}/100`
-                          : 'Recherche, outils AOI et position GPS'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setMapSheetExpanded(false)}
-                    aria-label="Fermer"
-                    className="min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.06] border border-white/10 text-sky-300 active:bg-white/15 flex items-center justify-center shrink-0"
-                  >
-                    <MorphIcon icon={ChevronDown} size={17} reducedMotion="user" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Body: Search + AOI Tools + Score/Summary Actions */}
-              <div className="px-3 pb-3 pt-2 border-t border-white/[0.08] space-y-3">
-                {/* Inline Search Bar + GPS + Folder */}
-                <div className="relative">
-                  <form
-                    onSubmit={(e) => {
-                      onSubmitSearch(e);
-                    }}
-                    role="search"
-                    aria-label="Rechercher un lieu sur Terre"
-                    className="h-11 rounded-xl bg-[#050811] border border-white/15 focus-within:border-sky-400/50 focus-within:ring-1 focus-within:ring-sky-400/25 flex items-center pl-3 pr-1 gap-1.5 phi-transition"
-                  >
-                    <MorphIcon
-                      icon={searching ? Loader2 : Search}
-                      size={15}
-                      className={`text-slate-400 shrink-0 ${searching ? 'animate-spin' : ''}`}
-                      reducedMotion="user"
-                    />
-                    <input
-                      ref={searchInputRef}
-                      id="place-search-input"
-                      name="place_query"
-                      type="search"
-                      value={query}
-                      onChange={(e) => onChangeQuery(e.target.value)}
-                      placeholder="Ville, bassin, barrage, coordonnées..."
-                      aria-label="Nom du lieu à analyser"
-                      className="w-full bg-transparent text-[13px] text-white placeholder-slate-400 focus:outline-none min-w-0"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onGps();
-                        setMapSheetExpanded(false);
-                      }}
-                      disabled={gpsBusy || isLoading}
-                      aria-label="Utiliser ma position GPS actuelle"
-                      className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-emerald-400 active:bg-emerald-400/15 shrink-0 disabled:opacity-40"
-                    >
-                      <MorphIcon
-                        icon={gpsBusy ? Loader2 : Crosshair}
-                        size={16}
-                        className={gpsBusy ? 'animate-spin' : ''}
-                        reducedMotion="user"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onPickFolder}
-                      disabled={isLoading}
-                      aria-label="Charger un dossier local GeoJSON"
-                      className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-sky-400 active:bg-sky-400/15 shrink-0 disabled:opacity-40"
-                    >
-                      <MorphIcon
-                        icon={isNativeFsSupported ? FolderOpen : UploadCloud}
-                        size={16}
-                        reducedMotion="user"
-                      />
-                    </button>
-                  </form>
-                  {searchDropdowns}
-                </div>
-
-                {/* AOI / Zone Tools */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-slate-300">Zone d’étude (AOI)</span>
-                    {activeAoi && (
-                      <span className="font-mono text-emerald-300 tabular-nums">
-                        {activeAoi.areaKm2 >= 1
-                          ? `${activeAoi.areaKm2.toFixed(2)} km²`
-                          : `${activeAoi.areaHa.toFixed(1)} ha`}
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (viewMode === '3d') onChangeViewMode('2d');
-                        onChangeAoiDrawMode('polygon');
-                        setMapSheetExpanded(false);
-                      }}
-                      className="min-h-[44px] px-2 rounded-xl bg-white/[0.04] border border-white/[0.09] active:bg-sky-500/20 text-[11.5px] font-medium text-slate-200 flex items-center justify-center gap-1.5"
-                    >
-                      <MorphIcon icon={Pentagon} size={14} className="text-sky-400 shrink-0" reducedMotion="user" />
-                      <span className="truncate">Polygone</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (viewMode === '3d') onChangeViewMode('2d');
-                        onChangeAoiDrawMode('rectangle');
-                        setMapSheetExpanded(false);
-                      }}
-                      className="min-h-[44px] px-2 rounded-xl bg-white/[0.04] border border-white/[0.09] active:bg-sky-500/20 text-[11.5px] font-medium text-slate-200 flex items-center justify-center gap-1.5"
-                    >
-                      <MorphIcon icon={Square} size={14} className="text-sky-400 shrink-0" reducedMotion="user" />
-                      <span className="truncate">Rectangle</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => geoJsonInputRef.current?.click()}
-                      className="min-h-[44px] px-2 rounded-xl bg-white/[0.04] border border-white/[0.09] active:bg-sky-500/20 text-[11.5px] font-medium text-slate-200 flex items-center justify-center gap-1.5"
-                    >
-                      <MorphIcon icon={Upload} size={14} className="text-emerald-400 shrink-0" reducedMotion="user" />
-                      <span className="truncate">GeoJSON</span>
-                    </button>
-                  </div>
-
-                  {activeAoi && (
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMapSheetExpanded(false);
-                          onOpenAoiPanel();
-                        }}
-                        className="flex-1 min-h-[44px] px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-100 text-xs font-semibold flex items-center justify-center gap-1.5"
-                      >
-                        <MorphIcon icon={BarChart3} size={14} reducedMotion="user" />
-                        <span>Statistiques zonales AOI</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onClearAoi}
-                        aria-label="Effacer le polygone AOI actif"
-                        className="min-w-[44px] min-h-[44px] rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 flex items-center justify-center shrink-0"
-                      >
-                        <MorphIcon icon={Trash2} size={15} reducedMotion="user" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Active Zone Score Summary or Quick Launch Actions */}
-                {analysis ? (
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMapSheetExpanded(false);
-                        onSelectStudioTab('telemetry');
-                      }}
-                      className="flex-1 min-h-[44px] px-3 rounded-xl bg-sky-500 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5"
-                    >
-                      <MorphIcon icon={Activity} size={15} strokeWidth={2.2} reducedMotion="user" />
-                      <span>Ouvrir l’analyse complète</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onReset();
-                        setMapSheetExpanded(false);
-                      }}
-                      aria-label="Réinitialiser la zone"
-                      className="min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.06] border border-white/10 text-slate-300 flex items-center justify-center shrink-0"
-                    >
-                      <MorphIcon icon={RotateCcw} size={15} reducedMotion="user" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onGps();
-                        setMapSheetExpanded(false);
-                      }}
-                      disabled={gpsBusy || isLoading}
-                      className="min-h-[44px] px-3 rounded-xl bg-sky-500 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40"
-                    >
-                      <MorphIcon icon={Crosshair} size={14} strokeWidth={2.3} reducedMotion="user" />
-                      <span>Ma position</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMapSheetExpanded(false);
-                        onSelectStudioTab('catalog');
-                      }}
-                      className="min-h-[44px] px-3 rounded-xl bg-white/[0.06] border border-white/10 text-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5"
-                    >
-                      <MorphIcon icon={Database} size={14} className="text-sky-400" reducedMotion="user" />
-                      <span>Catalogue</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </LiquidGlassSurface>
-          </>
+        {isMapView && !voiceFullscreenActive && !splashActive && (
+          <PhoneQuickSearchPopover
+            open={quickSearchOpen}
+            gmpQuotaExceeded={gmpQuotaExceeded}
+            query={query}
+            onChangeQuery={onChangeQuery}
+            searching={searching}
+            isLoading={isLoading}
+            searchResults={searchResults}
+            gpsBusy={gpsBusy}
+            onGps={onGps}
+            onSelectCoordinates={onQuickSelectLocation}
+            onSubmitFallbackSearch={onSubmitSearch}
+            onClose={() => setQuickSearchOpen(false)}
+            isNativeFsSupported={isNativeFsSupported}
+            onPickFolder={onPickFolder}
+            viewMode={viewMode}
+            onChangeViewMode={onChangeViewMode}
+            activeAoi={activeAoi}
+            onChangeAoiDrawMode={onChangeAoiDrawMode}
+            onTriggerAoiImport={() => geoJsonInputRef.current?.click()}
+            onOpenAoiPanel={onOpenAoiPanel}
+            onClearAoi={onClearAoi}
+            analysis={analysis}
+            onSelectStudioTab={onSelectStudioTab}
+            onReset={onReset}
+          />
         )}
 
         {/* 3. STUDIO FULL-HEIGHT VIEW (Analyse, Sat, Veille, Index, IA) */}
