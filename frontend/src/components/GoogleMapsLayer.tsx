@@ -246,7 +246,7 @@ const ActiveAnalysisMarker: React.FC<{
             </p>
             {analysis && (
               <p className="text-[11px] font-semibold text-sky-700">
-                Risque hydrique : {analysis.risk.score}/100 ({analysis.risk.label})
+                Indice terrain &amp; aléas : {analysis.risk.score}/100 ({analysis.risk.label})
               </p>
             )}
           </div>

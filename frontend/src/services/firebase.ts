@@ -12,6 +12,7 @@ import {
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
   getFirestore,
   limit,
   onSnapshot,
@@ -26,6 +27,8 @@ import firebaseConfig from '../../../firebase-applet-config.json';
 import {
   AnalysisResponse,
   AssistantMode,
+  ChatMessageItem,
+  ChatSessionDoc,
   CuratedItemDoc,
   CuratedKind,
   SavedAnalysisDoc,
@@ -429,24 +432,30 @@ export async function persistChatTurn(params: {
       ? params.placeName.trim().slice(0, BLUEPRINT_LIMITS.PLACE_NAME_MAX)
       : undefined;
 
+    const updatePayload: Record<string, unknown> = {
+      title: safeTitle,
+      mode: safeMode,
+      updatedAt: serverTimestamp(),
+    };
+    if (safePlace) updatePayload.placeName = safePlace;
+
     if (!createdChatSessions.has(safeSessionId)) {
-      const sessionPayload: Record<string, unknown> = {
-        ownerId: safeUid,
-        title: safeTitle,
-        mode: safeMode,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (safePlace) sessionPayload.placeName = safePlace;
-      await setDoc(sessionRef, sessionPayload);
+      const existingSnap = await getDoc(sessionRef);
+      if (existingSnap.exists()) {
+        await updateDoc(sessionRef, updatePayload);
+      } else {
+        const sessionPayload: Record<string, unknown> = {
+          ownerId: safeUid,
+          title: safeTitle,
+          mode: safeMode,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (safePlace) sessionPayload.placeName = safePlace;
+        await setDoc(sessionRef, sessionPayload);
+      }
       createdChatSessions.add(safeSessionId);
     } else {
-      const updatePayload: Record<string, unknown> = {
-        title: safeTitle,
-        mode: safeMode,
-        updatedAt: serverTimestamp(),
-      };
-      if (safePlace) updatePayload.placeName = safePlace;
       await updateDoc(sessionRef, updatePayload);
     }
 
@@ -479,6 +488,105 @@ export async function persistChatTurn(params: {
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, sessionPath);
+  }
+}
+
+export function subscribeChatSessions(
+  uid: string,
+  onData: (sessions: ChatSessionDoc[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const safeUid = sanitizeId(uid, 'user');
+  const path = 'chatSessions';
+  const q = query(collection(db, path), where('ownerId', '==', safeUid), limit(30));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const sessions: ChatSessionDoc[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ownerId: String(data.ownerId || ''),
+            title: String(data.title || 'Session Orbis'),
+            lastMode: sanitizeChatMode(String(data.mode || 'standard')),
+            placeName: typeof data.placeName === 'string' ? data.placeName : undefined,
+            messageCount: 0,
+            createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
+            updatedAtMs: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : Date.now(),
+          };
+        })
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(sessions);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function fetchChatSessionMessages(
+  uid: string,
+  sessionId: string
+): Promise<ChatMessageItem[]> {
+  const safeUid = sanitizeId(uid, 'user');
+  const safeSessionId = sanitizeId(sessionId, 'chat');
+  const path = `chatSessions/${safeSessionId}/messages`;
+
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', safeUid), limit(80));
+    const snap = await getDocs(q);
+    createdChatSessions.add(safeSessionId);
+
+    const items: ChatMessageItem[] = snap.docs.map((d) => {
+      const data = d.data();
+      const idTs = Number(d.id.split('_')[1] || 0);
+      const createdAtMs = data.createdAt?.toMillis ? data.createdAt.toMillis() : idTs || Date.now();
+      return {
+        id: d.id,
+        role: data.role === 'user' ? 'user' : 'model',
+        text: String(data.text || ''),
+        mode: sanitizeChatMode(String(data.mode || 'standard')),
+        createdAt: createdAtMs,
+      };
+    });
+
+    items.sort((a, b) => {
+      if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+      const aIdTs = Number(a.id.split('_')[1] || 0);
+      const bIdTs = Number(b.id.split('_')[1] || 0);
+      if (aIdTs !== bIdTs) return aIdTs - bIdTs;
+      if (a.role !== b.role) return a.role === 'user' ? -1 : 1;
+      return a.id.localeCompare(b.id);
+    });
+
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deleteChatSessionDoc(uid: string, sessionId: string): Promise<void> {
+  const safeUid = sanitizeId(uid, 'user');
+  const safeSessionId = sanitizeId(sessionId, 'chat');
+  const sessionPath = `chatSessions/${safeSessionId}`;
+
+  try {
+    const msgsQuery = query(
+      collection(db, 'chatSessions', safeSessionId, 'messages'),
+      where('ownerId', '==', safeUid)
+    );
+    const msgsSnap = await getDocs(msgsQuery);
+    await Promise.all(msgsSnap.docs.map((m) => deleteDoc(m.ref)));
+    await deleteDoc(doc(db, 'chatSessions', safeSessionId));
+    createdChatSessions.delete(safeSessionId);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, sessionPath);
   }
 }
 

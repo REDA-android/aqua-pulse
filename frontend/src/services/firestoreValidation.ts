@@ -15,7 +15,7 @@ export const BLUEPRINT_LIMITS = {
 } as const;
 
 const VALID_RISK_LEVELS: ReadonlySet<string> = new Set(['LOW', 'MODERATE', 'HIGH', 'CRITICAL']);
-const VALID_CHAT_MODES: ReadonlySet<string> = new Set(['standard', 'fast', 'search', 'maps']);
+const VALID_CHAT_MODES: ReadonlySet<string> = new Set(['standard', 'fast', 'search', 'maps', 'agent']);
 
 export function sanitizeId(raw: string, fallbackPrefix = 'item'): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, BLUEPRINT_LIMITS.ID_MAX);
@@ -83,9 +83,9 @@ export function sanitizeSavedAnalysisPayload(
   return payload;
 }
 
-export function sanitizeChatMode(raw: string): 'standard' | 'fast' | 'search' | 'maps' {
+export function sanitizeChatMode(raw: string): 'standard' | 'fast' | 'search' | 'maps' | 'agent' {
   if (VALID_CHAT_MODES.has(raw)) {
-    return raw as 'standard' | 'fast' | 'search' | 'maps';
+    return raw as 'standard' | 'fast' | 'search' | 'maps' | 'agent';
   }
   return 'standard';
 }

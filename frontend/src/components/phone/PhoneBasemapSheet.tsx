@@ -41,7 +41,7 @@ const BASEMAP_ITEMS: Array<{
   { id: 'apple4k', subtitle: 'Apple Maps Satellite 4K Ultra HD (512px)', icon: Sparkles },
   { id: 'sentinel2', subtitle: 'Imagerie satellite sans nuages 10m', icon: Satellite },
   { id: 'esri', subtitle: 'Photos aériennes & satellite haute résolution', icon: Globe },
-  { id: 'dark', subtitle: 'Fond sombre minimal pour couches hydriques', icon: Moon },
+  { id: 'dark', subtitle: 'Fond sombre minimal pour couches géospatiales', icon: Moon },
   { id: 'osm', subtitle: 'Topographie, routes et cours d’eau', icon: Map },
   { id: 'google', subtitle: 'Google Maps Platform interactif', icon: Globe },
 ];

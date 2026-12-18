@@ -47,20 +47,20 @@ function deterministicBrief(
       'Comparer la zone dans GEE AlphaEarth pour détecter un stress végétatif localisé.'
     );
   } else {
-    actions.push('Maintenir le calendrier hydrique standard sans sur-irrigation.');
-    actions.push("Profiter de l'équilibre actuel pour stocker les eaux de ruissellement.");
-    actions.push('Conserver cette mesure comme référence de base pour la saison sèche.');
+    actions.push('Maintenir le protocole de suivi terrain sans alerte géologique active.');
+    actions.push("Conserver les paramètres d'humidité du sol et de ruissellement comme référence.");
+    actions.push('Comparer la signature spectrale Sentinel-2 avec l’archive de référence.');
   }
 
   const signedNet = `${net >= 0 ? '+' : ''}${net.toFixed(1)}`;
   const weatherUnavailable = Boolean(weather.degraded && weather.series.length === 0);
   const projectionLine = weatherUnavailable
     ? `2. Projection WeatherNext à 7 jours : temporairement indisponible (${weather.warning || 'limite API Open-Meteo'}). L'évaluation continue sur la base des observations NASA POWER et des couches satellitaires.`
-    : `2. Projection WeatherNext à 7 jours : ${p7} mm de précipitations prévues face à ${et0} mm d'évapotranspiration (ET0), soit un bilan hydrique net de ${signedNet} mm.`;
+    : `2. Projection WeatherNext à 7 jours : ${p7} mm de précipitations prévues face à ${et0} mm d'évapotranspiration (ET0), soit un bilan net sol-atmosphère de ${signedNet} mm.`;
 
   return (
-    `1. Diagnostic (${placeName}) : Indice de stress hydrique de ${risk.score}/100 (${risk.label}). ` +
-    `Les satellites NASA POWER mesurent ${p30} mm de pluie sur 30 jours et une humidité racinaire de ${rootPct}.\n\n` +
+    `1. Diagnostic terrain (${placeName}) : Indice de contrainte & aléa terrain de ${risk.score}/100 (${risk.label}). ` +
+    `Les satellites NASA POWER mesurent ${p30} mm de pluie sur 30 jours et une saturation profonde du sol de ${rootPct}.\n\n` +
     `${projectionLine}\n\n` +
     `3. Actions terrain prioritaires :\n` +
     actions.map((a) => `- ${a}`).join('\n')
@@ -108,7 +108,7 @@ export async function generateGemmaBrief(params: {
 
   const telemetryBlock =
     `Zone: ${placeName} (${lat.toFixed(4)}, ${lon.toFixed(4)})\n` +
-    `Score Stress Hydrique: ${risk.score}/100 (${risk.level} - ${risk.label})\n` +
+    `Indice Terrain & Aléas: ${risk.score}/100 (${risk.level} - ${risk.label})\n` +
     `NASA POWER 30j -> Pluie totale: ${nasaS.total_precip_30d_mm} mm | ` +
     `Humidité sol racinaire: ${nasaS.latest_soil_wetness_root} | ` +
     `Pic Temp Max: ${nasaS.peak_temp_max_c} °C\n` +
@@ -126,11 +126,11 @@ export async function generateGemmaBrief(params: {
         },
       });
       const prompt =
-        "Tu es un ingénieur hydrologue et agronome expert en télédétection spatiale.\n" +
+        "Tu es un ingénieur géologue et environnemental expert en télédétection spatiale pour Orbis.\n" +
         "À partir UNIQUEMENT des mesures satellitaires et météo réelles ci-dessous (n'invente aucun chiffre), " +
         "rédige un briefing terrain concis en français (max 180 mots) structuré en 3 points :\n" +
-        '1. Diagnostic hydrique immédiat\n' +
-        "2. Risque à 7 jours (cultures, réserves d'eau, sols)\n" +
+        '1. Diagnostic terrain & sols immédiat\n' +
+        '2. Risques géologiques, hydrologiques et thermiques à 7 jours\n' +
         '3. 3 actions concrètes prioritaires sur le terrain\n\n' +
         telemetryBlock;
 
@@ -142,7 +142,7 @@ export async function generateGemmaBrief(params: {
       const text = (response.text ?? '').trim();
       if (text) {
         return {
-          engine: 'Gemini 4 Hydrogen (Briefing Hydrologique Cloud)',
+          engine: 'Gemini 4 Hydrogen (Briefing Géosciences Cloud)',
           mode: 'cloud_gemma',
           brief: text,
         };

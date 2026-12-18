@@ -260,7 +260,7 @@ export const WatchlistAlertsPanel: React.FC<Props> = React.memo(
                 onChange={(e) => handleMetricChange(e.target.value as WatchMetric)}
                 className="w-full h-8 px-2 rounded-lg bg-slate-900/80 border border-white/15 text-xs text-white"
               >
-                <option value="hydric_risk">Risque hydrique (/100)</option>
+                <option value="hydric_risk">Aléa terrain &amp; sol (/100)</option>
                 <option value="spectral_index">Indice spectral STAC</option>
                 <option value="spectral_zscore">Anomalie Z-score (σ)</option>
                 <option value="soil_wetness">Humidité sol (%)</option>

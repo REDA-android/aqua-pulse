@@ -101,7 +101,7 @@ test('applyEvaluationResultsToZones updates triggered state and active alert cou
       measured_value: 74,
       unit: '/100',
       evaluated_at: '2026-04-12T10:00:00.000Z',
-      summary: 'Risque hydrique = 74/100',
+      summary: 'Indice terrain & aléas = 74/100',
     },
     {
       id: 'b',

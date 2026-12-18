@@ -74,6 +74,7 @@ import {
 import { parseGeoJsonToAoi } from './utils/aoiGeometry';
 import { countActiveTriggeredAlerts } from './utils/watchlistStore';
 import type { MonitoringSubTab } from './components/MonitoringView';
+import type { LabSectionId } from './components/ScienceLabView';
 import type { AlphaEarthRequestOptions } from './components/AlphaEarthCard';
 import { MapCanvas } from './components/MapCanvas';
 import { useNetworkProfile } from './hooks/useNetworkProfile';
@@ -109,6 +110,7 @@ const DesktopShell = React.lazy(() =>
   import('./components/desktop/DesktopShell').then((m) => ({ default: m.DesktopShell }))
 );
 import { useFirebaseAuth } from './contexts/FirebaseAuthContext';
+import { useLanguage } from './contexts/LanguageContext';
 import { useViewportLayout } from './hooks/useViewportLayout';
 import {
   computeLandscapeSplit,
@@ -129,6 +131,7 @@ import { filterNewAgentActions } from './utils/agentActions';
 const DEFAULT_GEE_CLOUD_PROJECT = 'openclaw-bot-494215';
 
 export const App: React.FC = () => {
+  const { t } = useLanguage();
   const {
     user,
     authBusy,
@@ -220,6 +223,7 @@ export const App: React.FC = () => {
   const [dockOpen, setDockOpen] = useState(false);
   const [emptyBannerDismissed, setEmptyBannerDismissed] = useState(false);
   const [activeTab, setActiveTab] = useState<StudioTab>('telemetry');
+  const [labSection, setLabSection] = useState<LabSectionId>('research');
 
   // Adaptive low-bandwidth / weak-connection profile (auto-detects 2G/3G/saveData + manual Éco toggle)
   const { profile: networkProfile, toggleEcoMode } = useNetworkProfile();
@@ -1270,6 +1274,14 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     setLandscapeSplitMode((prev) => (prev === 'map-only' ? 'map-major' : prev));
   }, []);
 
+  const openScienceLabSection = useCallback((section: LabSectionId) => {
+    setLabSection(section);
+    setActiveTab('lab');
+    setDockOpen(true);
+    setSheetDetent('major');
+    setLandscapeSplitMode((prev) => (prev === 'map-only' ? 'map-major' : prev));
+  }, []);
+
   // --- Orbis Live Agent Bridge & UI Action Executor ---
   const [agentSessionId] = useState(
     () => `orbis_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
@@ -1464,7 +1476,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
         );
         await applyWatchedZoneEvaluations(res.results);
       } catch (err: any) {
-        setError(err?.message || "Échec de l'évaluation des alertes hydriques.");
+        setError(err?.message || "Échec de l'évaluation des alertes géospatiales.");
       } finally {
         evaluatingAlertsRef.current = false;
         setEvaluatingAlerts(false);
@@ -1593,6 +1605,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onDeleteSavedZone={handleDeleteSavedZone}
             onOpenTimeSeries={() => openMonitoringTab('series')}
             onOpenAlerts={() => openMonitoringTab('alerts')}
+            onOpenSiteResearch={() => openScienceLabSection('research')}
+            onOpenVectorStudio={() => openScienceLabSection('vector')}
             onOpenMap={viewport.isPhone ? handlePhoneSelectMap : undefined}
             onUseGps={handleGps}
             gpsBusy={gpsBusy}
@@ -1702,6 +1716,10 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
         {activeTab === 'lab' && (
           <ScienceLabView
             analysis={analysis}
+            selectedCoords={selectedCoords}
+            activeSpectralIndex={activeSpectralIndex}
+            activeSection={labSection}
+            onChangeSection={setLabSection}
             isSignedIn={Boolean(user)}
             curatedItems={curatedItems}
             onRequireSignIn={signInWithGoogle}
@@ -1722,6 +1740,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             onRetryAnalysis={handleRetryAnalysis}
             agentSessionId={agentSessionId}
             onExecuteAgentActions={handleExecuteAgentActions}
+            onSelectSavedZone={(lat, lon, name) => handleSelectMapLocation(lat, lon, name)}
           />
         )}
       </div>
@@ -1742,6 +1761,10 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
         onVoiceFullscreenChange={setPhoneVoiceFullscreen}
         agentSessionId={agentSessionId}
         onExecuteAgentActions={handleExecuteAgentActions}
+        onSelectSavedZone={(lat, lon, name) => {
+          handleSelectMapLocation(lat, lon, name);
+          setSheetDetent('compact');
+        }}
       />
     </React.Suspense>
   );
@@ -1870,7 +1893,7 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
       icon={<MorphIcon icon={LogIn} size={14} className="text-sky-400" reducedMotion="user" />}
       className="aq-glisse-btn !h-11 shrink-0"
     >
-      {viewport.isDesktopShell ? 'Connexion' : undefined}
+      {viewport.isDesktopShell ? t('action.signIn') : undefined}
     </Button>
   );
 
@@ -1913,8 +1936,8 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
     >
       {viewport.isDesktopShell
         ? networkProfile.isOffline
-          ? 'Hors-ligne'
-          : 'Éco'
+          ? t('action.offline')
+          : t('action.eco')
         : undefined}
     </Button>
   );

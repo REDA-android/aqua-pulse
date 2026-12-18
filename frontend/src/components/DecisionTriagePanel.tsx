@@ -13,7 +13,7 @@ export const DecisionTriagePanel: React.FC<Props> = React.memo(({ analysis }) =>
   const [preset, setPreset] = useState<PresetMode>('hydric_triage');
   const [customType, setCustomType] = useState<'noul' | 'choice' | 'score'>('noul');
   const [customQuestion, setCustomQuestion] = useState(
-    'Ce scénario nécessite-t-il une intervention hydrique immédiate ?'
+    'Ce scénario nécessite-t-il une intervention géotechnique ou environnementale immédiate ?'
   );
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -28,10 +28,10 @@ export const DecisionTriagePanel: React.FC<Props> = React.memo(({ analysis }) =>
         : 'N/A';
     return [
       `Zone: ${analysis.location.name} (${analysis.location.latitude.toFixed(3)}, ${analysis.location.longitude.toFixed(3)})`,
-      `Score de risque hydrique: ${analysis.risk.score}/100 (${analysis.risk.label})`,
+      `Indice terrain & aléas: ${analysis.risk.score}/100 (${analysis.risk.label})`,
       `Humidité racinaire moyenne 30j (NASA POWER): ${wet}`,
       `Précipitations cumulées 30j: ${analysis.nasa_power.summary.total_precip_30d_mm} mm`,
-      `Bilan hydrique prévu 7j (WeatherNext): ${analysis.weathernext.summary.net_water_balance_7d_mm} mm`,
+      `Bilan eau-sol prévu 7j (WeatherNext): ${analysis.weathernext.summary.net_water_balance_7d_mm} mm`,
       `Température max 7j: ${analysis.weathernext.summary.max_temp_7d_c ?? 'N/A'} °C`,
     ].join('\n');
   }, [analysis]);
@@ -79,7 +79,7 @@ export const DecisionTriagePanel: React.FC<Props> = React.memo(({ analysis }) =>
 
         <div className="grid grid-cols-3 gap-1">
           {[
-            { id: 'hydric_triage' as const, label: 'Triage Hydrique' },
+            { id: 'hydric_triage' as const, label: 'Triage Terrain' },
             { id: 'scientific_relevance' as const, label: 'Rigueur Sci.' },
             { id: 'custom' as const, label: 'Critère Libre' },
           ].map((item) => (

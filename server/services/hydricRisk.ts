@@ -67,16 +67,16 @@ export function computeHydricRisk(
   let label: string;
   if (totalScore >= 75) {
     level = 'CRITICAL';
-    label = 'Alerte Sécheresse Critique';
+    label = 'Aléa Terrain & Géologique Critique';
   } else if (totalScore >= 55) {
     level = 'HIGH';
-    label = 'Stress Hydrique Élevé';
+    label = 'Contrainte Terrain & Sol Élevée';
   } else if (totalScore >= 30) {
     level = 'MODERATE';
-    label = 'Vigilance Hydrique Modérée';
+    label = 'Vigilance Géologique Modérée';
   } else {
     level = 'LOW';
-    label = 'Équilibre Hydrique Favorable';
+    label = 'Stabilité Terrain & Bilan Favorable';
   }
 
   const signedNet = wxUnavailable
@@ -84,13 +84,13 @@ export function computeHydricRisk(
     : `${netBalance >= 0 ? '+' : ''}${netBalance.toFixed(1)} mm`;
   const factors: RiskFactor[] = [
     {
-      name: 'Bilan Hydrique 7j (Pluie - ET0)',
+      name: 'Bilan Eau & Sol 7j (Pluie - ET0)',
       value: signedNet,
       contribution: round1(balanceScore),
       max: 40,
     },
     {
-      name: 'Humidité Racinaire Sol (NASA POWER)',
+      name: 'Saturation Sol Profond (NASA POWER)',
       value: rootWet !== null && rootWet !== undefined ? `${round1(Number(rootWet) * 100)}%` : 'N/A',
       contribution: round1(soilScore),
       max: 35,
@@ -102,7 +102,7 @@ export function computeHydricRisk(
       max: 15,
     },
     {
-      name: 'Pression Thermique 7j (WeatherNext)',
+      name: 'Contrainte Thermique Surface 7j',
       value: maxTemp !== null && maxTemp !== undefined ? `${Number(maxTemp).toFixed(1)} °C` : 'Indisponible',
       contribution: round1(thermalStress),
       max: 10,

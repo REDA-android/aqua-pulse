@@ -85,7 +85,7 @@ export function formatWatchMetricLabel(metric: WatchMetric, spectralIndex?: stri
     case 'spectral_zscore':
       return `Z-score ${spectralIndex || 'NDWI'}`;
     case 'hydric_risk':
-      return 'Risque hydrique';
+      return 'Indice terrain & aléas';
     case 'temp_max_c':
       return 'Température max 7j';
     case 'precip_7d_mm':

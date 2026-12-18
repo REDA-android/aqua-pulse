@@ -7,6 +7,7 @@ import {
   Compass,
   Crosshair,
   Database,
+  FlaskConical,
   FolderOpen,
   Loader2,
   MapPin,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide';
 import { AnalysisResponse, AoiDrawMode, AoiPolygon, GeocodeResult, StudioTab } from '../../types';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { PHONE_BAR_SPRING } from '../../utils/mobileNavBehavior';
 import {
   filterGeologicalFormations,
@@ -83,6 +85,7 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
     onReset,
   }) => {
     const inputRef = useRef<HTMLInputElement>(null);
+    const { t } = useLanguage();
 
     const parsedCoords = useMemo(() => parseCoordinatesInput(query), [query]);
     const formations = useMemo(
@@ -195,7 +198,7 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                       spellCheck={false}
                       value={query}
                       onChange={(e) => onChangeQuery(e.target.value)}
-                      placeholder="31.63, -7.99 · Richat, Atlas, lieu..."
+                      placeholder={t('search.placeholder')}
                       aria-label="Saisir des coordonnées, un lieu ou une formation géologique"
                       className="w-full bg-transparent text-[13px] text-white placeholder-slate-400 focus:outline-none min-w-0"
                     />
@@ -271,7 +274,7 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                           </span>
                           <div className="min-w-0">
                             <p className="text-xs font-bold text-white truncate">
-                              Aller aux coordonnées
+                              {t('search.jumpCoords')}
                             </p>
                             <p className="text-[11px] font-mono text-sky-200 tabular-nums truncate">
                               {parsedCoords.formatted}
@@ -286,7 +289,7 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                     {searchResults.length > 0 && (
                       <div className="space-y-1">
                         <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Lieux détectés
+                          {t('search.detectedPlaces')}
                         </p>
                         <ul
                           aria-label="Lieux détectés par géocodage"
@@ -331,7 +334,7 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                     {formations.length > 0 && (
                       <div className="space-y-1">
                         <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Formations géologiques & sites
+                          {t('search.formations')}
                         </p>
                         <ul
                           aria-label="Formations géologiques suggérées"
@@ -396,7 +399,7 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                       <div className="space-y-1.5 pt-2 border-t border-white/[0.08]">
                         <div className="flex items-center justify-between px-0.5 text-[10.5px]">
                           <span className="font-semibold uppercase tracking-wider text-slate-400">
-                            Zone d’étude (AOI)
+                            {t('search.studyArea')}
                           </span>
                           {activeAoi && (
                             <span className="font-mono text-emerald-300 tabular-nums">
@@ -527,6 +530,23 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                         </button>
                       </div>
                     ) : null}
+
+                    {/* Quick Studio Géo */}
+                    {onSelectStudioTab && (
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onSelectStudioTab('lab');
+                          }}
+                          className="flex-1 min-h-[40px] px-3 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-100 text-[11.5px] font-semibold flex items-center justify-center gap-1.5"
+                        >
+                          <MorphIcon icon={FlaskConical} size={14} className="text-indigo-300 shrink-0" reducedMotion="user" />
+                          <span className="truncate">{t('tab.lab')}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </LiquidGlassSurface>

@@ -1,5 +1,5 @@
 /**
- * Pure formatting and parsing utilities for the AQUA-PULSE mobile experience.
+ * Pure formatting and parsing utilities for the Orbis mobile experience.
  * Keeps missing-data presentation crisp ("N/A" / "Donnée indisponible") and
  * guarantees sequential 1, 2, 3 numbering for structured mobile Brief sections.
  */
@@ -160,7 +160,7 @@ export function parseBriefSections(rawBrief: string): BriefSection[] {
     if (!current) {
       current = {
         number: sections.length + 1,
-        title: 'Synthèse hydrique',
+        title: 'Synthèse géospatiale',
         body: trimmed,
         bullets: [],
       };

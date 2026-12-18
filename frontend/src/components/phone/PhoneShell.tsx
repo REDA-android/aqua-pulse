@@ -26,6 +26,7 @@ import {
 import { SheetDetent } from '../../utils/viewportLayout';
 import { PHONE_BAR_SPRING, PhoneBarVisualMode } from '../../utils/mobileNavBehavior';
 import { usePhoneBarInteraction } from '../../hooks/usePhoneBarInteraction';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { PhoneBasemapSheet } from './PhoneBasemapSheet';
 import { PhoneQuickSearchPopover } from './PhoneQuickSearchPopover';
 
@@ -84,13 +85,15 @@ interface Props {
   ecoButton?: React.ReactNode;
 }
 
-const TAB_TITLES: Record<StudioTab, string> = {
-  telemetry: 'Analyse terrain',
-  satellite: 'Couches satellite',
-  monitoring: 'Veille & AOI',
-  catalog: 'Catalogue d’indices',
-  lab: 'Labo Science',
-  assistant: 'Assistant IA',
+import type { I18nKey } from '../../utils/i18n';
+
+const TAB_TITLE_KEYS: Record<StudioTab, I18nKey> = {
+  telemetry: 'tab.telemetry',
+  satellite: 'tab.satellite',
+  monitoring: 'tab.monitoring',
+  catalog: 'tab.catalog',
+  lab: 'tab.lab',
+  assistant: 'tab.assistant',
 };
 
 /**
@@ -153,6 +156,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
   }) => {
     const [quickSearchOpen, setQuickSearchOpen] = useState(false);
     const geoJsonInputRef = useRef<HTMLInputElement>(null);
+    const { t } = useLanguage();
 
     const isMapView = sheetDetent === 'compact';
 
@@ -232,31 +236,31 @@ export const PhoneShell: React.FC<Props> = React.memo(
       () => [
         {
           value: 'map',
-          label: 'Carte',
+          label: t('nav.map'),
           icon: <MorphIcon icon={Map} size={16} strokeWidth={2} reducedMotion="user" />,
         },
         {
           value: 'telemetry',
-          label: 'Analyse',
+          label: t('nav.telemetry'),
           icon: <MorphIcon icon={Activity} size={16} strokeWidth={2} reducedMotion="user" />,
         },
         {
           value: 'satellite',
-          label: 'Sat',
+          label: t('nav.satellite'),
           icon: <MorphIcon icon={Satellite} size={16} strokeWidth={2} reducedMotion="user" />,
         },
         {
           value: 'catalog',
-          label: 'Index',
+          label: t('nav.catalog'),
           icon: <MorphIcon icon={Database} size={16} strokeWidth={2} reducedMotion="user" />,
         },
         {
           value: 'assistant',
-          label: 'IA',
+          label: t('nav.assistant'),
           icon: <MorphIcon icon={MessageSquare} size={16} strokeWidth={2} reducedMotion="user" />,
         },
       ],
-      []
+      [t]
     );
 
     return (
@@ -369,9 +373,9 @@ export const PhoneShell: React.FC<Props> = React.memo(
           />
         )}
 
-        {/* 3. STUDIO FULL-HEIGHT VIEW (Analyse, Sat, Veille, Index, IA) */}
+        {/* 3. STUDIO FULL-HEIGHT VIEW (Analyse, Sat, Veille, Index, Géo, IA) */}
         <section
-          aria-label={`Écran mobile ${TAB_TITLES[activeTab]}`}
+          aria-label={t(TAB_TITLE_KEYS[activeTab])}
           aria-hidden={isMapView}
           data-phone-view={isMapView ? 'map' : activeTab}
           style={{
@@ -391,19 +395,19 @@ export const PhoneShell: React.FC<Props> = React.memo(
                 <button
                   type="button"
                   onClick={onSelectMap}
-                  aria-label="Retour à la carte"
+                  aria-label={t('action.backToMap')}
                   className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-300 active:bg-white/10 shrink-0"
                 >
                   <MorphIcon icon={ChevronLeft} size={20} reducedMotion="user" />
                 </button>
                 <h1 className="text-[15px] font-bold text-white truncate leading-none">
-                  {TAB_TITLES[activeTab]}
+                  {t(TAB_TITLE_KEYS[activeTab])}
                 </h1>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 pr-1">
-                {locationTitle && activeTab === 'satellite' && (
-                  <span className="max-w-[125px] px-2 py-1 rounded-lg bg-white/[0.05] border border-white/[0.08] text-[10.5px] font-medium text-slate-300 truncate">
+                {locationTitle && (activeTab === 'satellite' || activeTab === 'lab') && (
+                  <span className="max-w-[115px] px-2 py-1 rounded-lg bg-white/[0.05] border border-white/[0.08] text-[10.5px] font-medium text-slate-300 truncate">
                     {locationTitle}
                   </span>
                 )}
@@ -411,7 +415,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
                   <button
                     type="button"
                     onClick={onReset}
-                    aria-label="Réinitialiser la zone"
+                    aria-label={t('action.resetZone')}
                     className="min-w-[40px] min-h-[40px] rounded-xl bg-white/[0.05] text-slate-300 active:bg-white/15 flex items-center justify-center shrink-0"
                   >
                     <MorphIcon icon={RotateCcw} size={15} reducedMotion="user" />
@@ -430,7 +434,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
             >
               <Spinner size="sm" className="text-sky-400 shrink-0" />
               <span className="font-semibold text-sky-200 truncate">
-                Analyse satellitaire en cours...
+                {t('status.analyzingSatellite')}
               </span>
             </div>
           )}

@@ -5,6 +5,7 @@ import {
   Activity,
   BellRing,
   Database,
+  FlaskConical,
   MessageSquare,
   RotateCcw,
   Satellite,
@@ -13,6 +14,8 @@ import {
 import { StudioTab } from '../types';
 import { computeLandscapeSplit, LandscapeSplitMode } from '../utils/viewportLayout';
 import { LiquidGlassSurface } from './LiquidGlassSurface';
+import { useLanguage } from '../contexts/LanguageContext';
+import type { I18nKey } from '../utils/i18n';
 
 interface Props {
   splitMode: LandscapeSplitMode;
@@ -26,12 +29,13 @@ interface Props {
   children: React.ReactNode;
 }
 
-const LANDSCAPE_TABS: Array<{ id: StudioTab; label: string; icon: any }> = [
-  { id: 'telemetry', label: 'Analyse', icon: Activity },
-  { id: 'satellite', label: 'Sat', icon: Satellite },
-  { id: 'monitoring', label: 'Veille', icon: BellRing },
-  { id: 'catalog', label: 'Index', icon: Database },
-  { id: 'assistant', label: 'IA', icon: MessageSquare },
+const LANDSCAPE_TABS: Array<{ id: StudioTab; labelKey: I18nKey; icon: any }> = [
+  { id: 'telemetry', labelKey: 'nav.telemetry', icon: Activity },
+  { id: 'satellite', labelKey: 'nav.satellite', icon: Satellite },
+  { id: 'monitoring', labelKey: 'nav.monitoring', icon: BellRing },
+  { id: 'catalog', labelKey: 'nav.catalog', icon: Database },
+  { id: 'lab', labelKey: 'nav.lab', icon: FlaskConical },
+  { id: 'assistant', labelKey: 'nav.assistant', icon: MessageSquare },
 ];
 
 export const MobileLandscapePanel: React.FC<Props> = React.memo(
@@ -46,6 +50,7 @@ export const MobileLandscapePanel: React.FC<Props> = React.memo(
     activeAlertCount = 0,
     children,
   }) => {
+    const { t } = useLanguage();
     const split = computeLandscapeSplit(splitMode);
     const isHidden = splitMode === 'map-only';
     const renderedWidthPct = isHidden ? 38.2 : split.panelPct;
@@ -56,11 +61,11 @@ export const MobileLandscapePanel: React.FC<Props> = React.memo(
           value: tab.id,
           label:
             tab.id === 'monitoring' && activeAlertCount > 0
-              ? `Veille (${activeAlertCount})`
-              : tab.label,
+              ? `${t(tab.labelKey)} (${activeAlertCount})`
+              : t(tab.labelKey),
           icon: <MorphIcon icon={tab.icon} size={14} strokeWidth={2.1} reducedMotion="user" />,
         })),
-      [activeAlertCount]
+      [activeAlertCount, t]
     );
 
     return (
@@ -86,7 +91,11 @@ export const MobileLandscapePanel: React.FC<Props> = React.memo(
         >
           {/* Compact Landscape Header: Glisse TabBar + Close (with lens clearance) */}
           <div className="flex items-center gap-2 px-3 pt-3.5 pb-2.5 border-b border-white/[0.08] shrink-0 overflow-visible">
-            <nav aria-label="Sections du Studio" className="flex-1 min-w-0 aq-cqi-host overflow-visible">
+            <nav
+              aria-label="Sections du Studio"
+              className="flex-1 min-w-0 aq-cqi-host overflow-visible"
+              style={{ '--aq-dock-tabs': LANDSCAPE_TABS.length } as React.CSSProperties}
+            >
               <TabBar
                 className="aq-dock-tabbar"
                 items={tabItems}

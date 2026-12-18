@@ -134,7 +134,7 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["standard", "fast", "search", "maps"],
+          "enum": ["standard", "fast", "search", "maps", "agent"],
           "description": "Active Gemini grounding/model mode."
         },
         "placeName": {
@@ -185,7 +185,7 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["standard", "fast", "search", "maps"],
+          "enum": ["standard", "fast", "search", "maps", "agent"],
           "description": "Grounding mode used for this message."
         },
         "createdAt": {

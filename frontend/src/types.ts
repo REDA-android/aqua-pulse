@@ -882,3 +882,66 @@ export interface WatchZoneEvaluationResult {
   summary: string;
   error?: string;
 }
+
+export interface ChatSessionDoc {
+  id: string;
+  ownerId: string;
+  title: string;
+  lastMode: AssistantMode;
+  placeName?: string;
+  messageCount: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface SiteCitation {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
+export interface SiteResearchResponse {
+  placeName: string;
+  latitude: number;
+  longitude: number;
+  language: 'fr' | 'en';
+  model: string;
+  summary: string;
+  geologicalSetting: string;
+  hazardsAndMonitoring: string;
+  keyFindings: string[];
+  markdownReport: string;
+  citations: SiteCitation[];
+  searchQueries: string[];
+  generatedAt: string;
+}
+
+export interface VectorDiagramLabel {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  color?: string;
+}
+
+export interface VectorDiagramLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  color: string;
+  opacity: number;
+  elementsSvg: string;
+  labels: VectorDiagramLabel[];
+}
+
+export interface VectorDiagramDocument {
+  title: string;
+  subtitle: string;
+  width: number;
+  height: number;
+  model: string;
+  layers: VectorDiagramLayer[];
+  svg: string;
+  generatedAt: string;
+}

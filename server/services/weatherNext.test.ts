@@ -84,8 +84,8 @@ test('buildUnavailableWeatherFallback and computeHydricRisk mark Open-Meteo 429 
     fallback
   );
 
-  const balanceFactor = risk.factors.find((f) => f.name.includes('Bilan Hydrique'));
-  const thermalFactor = risk.factors.find((f) => f.name.includes('Pression Thermique'));
+  const balanceFactor = risk.factors.find((f) => f.name.includes('Bilan Eau'));
+  const thermalFactor = risk.factors.find((f) => f.name.includes('Contrainte Thermique'));
   assert.equal(balanceFactor?.value, 'Indisponible');
   assert.equal(balanceFactor?.contribution, 0);
   assert.equal(thermalFactor?.value, 'Indisponible');

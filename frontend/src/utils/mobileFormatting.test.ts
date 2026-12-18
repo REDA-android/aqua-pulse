@@ -37,13 +37,13 @@ test('sanitizeBriefProse replaces ambiguous non mesurée with N/A', () => {
 
 test('parseBriefSections always produces distinct sequential 1, 2, 3 sections even if source repeats 1.', () => {
   const sample = [
-    '1. Diagnostic (Paris) : Indice de stress hydrique de 16/100 (Équilibre Hydrique Favorable). Humidité racinaire de non mesurée.',
+    '1. Diagnostic (Paris) : Indice de contrainte terrain de 16/100 (Stabilité Terrain & Bilan Favorable). Humidité racinaire de non mesurée.',
     '',
     '1. Projection WeatherNext à 7 jours : 14 mm de précipitations prévues face à 18 mm ET0.',
     '',
     '1. Actions terrain prioritaires :',
-    '- Maintenir le calendrier hydrique standard.',
-    '- Stocker les eaux de ruissellement.',
+    '- Maintenir le protocole de suivi terrain standard.',
+    '- Surveiller les paramètres de ruissellement.',
     '- Conserver cette mesure comme référence.',
   ].join('\n');
 

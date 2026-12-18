@@ -1280,7 +1280,7 @@ export async function evaluateWatchZone(
         measured_value: risk.score,
         unit: '/100',
         evaluated_at: evaluatedAt,
-        summary: `Risque hydrique = ${risk.score}/100 (${risk.label}) · seuil ${opLabel} ${zone.threshold}`,
+        summary: `Indice terrain & géologique = ${risk.score}/100 (${risk.label}) · seuil ${opLabel} ${zone.threshold}`,
       };
     }
 

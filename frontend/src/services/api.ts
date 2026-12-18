@@ -25,10 +25,12 @@ import {
   MultiDateTimeSeriesResult,
   ScientificWorkItem,
   SemanticRankedCandidate,
+  SiteResearchResponse,
   SoilMoistureHeatmapData,
   SoilMoistureParam,
   SpectralIndexItem,
   SpectralMatchItem,
+  VectorDiagramDocument,
   WatchedZoneDoc,
   WatchZoneEvaluationResult,
   ZonalStatsResult,
@@ -806,6 +808,53 @@ export async function pollAgentActions(sessionId: string): Promise<AgentUiAction
     return [];
   }
 }
+
+export async function researchSite(params: {
+  latitude: number;
+  longitude: number;
+  placeName?: string;
+  focusTopic?: string;
+  language?: 'fr' | 'en';
+  telemetrySummary?: string;
+}): Promise<SiteResearchResponse> {
+  const res = await fetch('/api/research/site', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return parseJsonResponse<SiteResearchResponse>(
+    res,
+    'Recherche web géoscientifique indisponible'
+  );
+}
+
+export async function generateVectorDiagram(params: {
+  latitude: number;
+  longitude: number;
+  placeName?: string;
+  language?: 'fr' | 'en';
+  elevationM?: number | null;
+  soilPh?: number | null;
+  soilTexture?: string | null;
+  clayPct?: number | null;
+  sandPct?: number | null;
+  siltPct?: number | null;
+  seismicCount?: number | null;
+  maxQuakeMag?: number | null;
+  wetnessPct?: number | null;
+  spectralIndex?: string | null;
+}): Promise<VectorDiagramDocument> {
+  const res = await fetch('/api/vector-diagram/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return parseJsonResponse<VectorDiagramDocument>(
+    res,
+    'Génération du diagramme vectoriel indisponible'
+  );
+}
+
 
 
 

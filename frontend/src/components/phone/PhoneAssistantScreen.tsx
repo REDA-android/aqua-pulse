@@ -18,11 +18,20 @@ import {
   Check,
   AlertTriangle,
   X,
+  History,
+  LogIn,
 } from 'lucide';
-import { AgentUiAction, AnalysisResponse, AssistantMode, ChatMessageItem } from '../../types';
+import {
+  AgentUiAction,
+  AnalysisResponse,
+  AssistantMode,
+  ChatMessageItem,
+  ChatSessionDoc,
+} from '../../types';
 import { sendAssistantChat, sendOrbisAgentChat } from '../../services/api';
 import { formatAgentActionLabel, formatAgentToolLabel } from '../../utils/agentActions';
 import { useFirebaseAuth } from '../../contexts/FirebaseAuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { persistChatTurn } from '../../services/firebase';
 import { GemmaBriefView } from '../GemmaBriefView';
 import { ChatMarkdown } from '../ChatMarkdown';
@@ -42,6 +51,7 @@ interface Props {
   onVoiceFullscreenChange?: (active: boolean) => void;
   agentSessionId?: string;
   onExecuteAgentActions?: (actions: AgentUiAction[]) => void;
+  onSelectSavedZone?: (lat: number, lon: number, name?: string) => void;
 }
 
 interface VoiceTranscriptItem {
@@ -106,15 +116,25 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
     onVoiceFullscreenChange,
     agentSessionId = 'default',
     onExecuteAgentActions,
+    onSelectSavedZone,
   }) => {
-    const { user } = useFirebaseAuth();
+    const {
+      user,
+      signInWithGoogle,
+      chatSessions,
+      savedAnalyses,
+      loadChatSessionMessages,
+      removeChatSession,
+    } = useFirebaseAuth();
+    const { lang, t } = useLanguage();
 
-    const [subMode, setSubMode] = useState<'chat' | 'agent' | 'brief'>('chat');
+    const [subMode, setSubMode] = useState<'chat' | 'agent' | 'brief' | 'history'>('chat');
     const [voiceOpen, setVoiceOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessageItem[]>([]);
     const [input, setInput] = useState('');
     const [sending, setSending] = useState(false);
     const [chatError, setChatError] = useState<string | null>(null);
+    const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
     const sessionIdRef = useRef<string>(`session_${Date.now()}`);
     const threadRef = useRef<HTMLDivElement>(null);
     const requestAbortRef = useRef<AbortController | null>(null);
@@ -255,6 +275,18 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               createdAt: Date.now(),
             };
             setMessages((prev) => [...prev, modelMsg]);
+            if (user) {
+              const title = (messages[0]?.text || text).slice(0, 80);
+              persistChatTurn({
+                uid: user.uid,
+                sessionId: sessionIdRef.current,
+                title,
+                mode: 'agent',
+                placeName: locationContext.placeName,
+                userText: text,
+                modelText: agentRes.reply,
+              }).catch(() => {});
+            }
             return;
           }
 
@@ -318,6 +350,40 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
       setChatError(null);
       sessionIdRef.current = `session_${Date.now()}`;
     }, []);
+
+    const handleResumeSession = useCallback(
+      async (session: ChatSessionDoc) => {
+        if (loadingSessionId) return;
+        setLoadingSessionId(session.id);
+        setChatError(null);
+        try {
+          const loaded = await loadChatSessionMessages(session.id);
+          sessionIdRef.current = session.id;
+          setMessages(loaded);
+          setSubMode(session.lastMode === 'agent' ? 'agent' : 'chat');
+        } catch (err: any) {
+          setChatError(err?.message || 'Chargement de session impossible.');
+        } finally {
+          setLoadingSessionId(null);
+        }
+      },
+      [loadingSessionId, loadChatSessionMessages]
+    );
+
+    const handleDeleteSession = useCallback(
+      async (sessionId: string) => {
+        try {
+          await removeChatSession(sessionId);
+          if (sessionIdRef.current === sessionId) {
+            setMessages([]);
+            sessionIdRef.current = `session_${Date.now()}`;
+          }
+        } catch (err: any) {
+          setChatError(err?.message || 'Suppression de session impossible.');
+        }
+      },
+      [removeChatSession]
+    );
 
     const stopVoiceSession = useCallback((preserveError = false) => {
       for (const src of activeSourcesRef.current) {
@@ -562,14 +628,14 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
       const place = locationContext.placeName || 'cette zone';
       return [
         {
-          label: 'Végétation & sols',
-          subtitle: 'Couvert végétal, texture et humidité',
+          label: lang === 'en' ? 'Vegetation & geology' : 'Végétation & sols',
+          subtitle: lang === 'en' ? 'Land cover, soil & moisture' : 'Couvert végétal, texture et humidité',
           prompt: `Analyse l'état de la végétation, des sols et de l'occupation du terrain autour de ${place}.`,
         },
         {
-          label: 'Bilan hydrique & climat',
-          subtitle: 'Pluie récente et tendances 7 jours',
-          prompt: `Résume la situation climatique, les précipitations récentes et le bilan hydrique de ${place}.`,
+          label: lang === 'en' ? 'Climate & terrain balance' : 'Bilan terrain & climat',
+          subtitle: lang === 'en' ? '7-day rainfall & geological stability' : 'Pluie récente et équilibre eau-sol',
+          prompt: `Résume la situation climatique, les précipitations récentes et le bilan terrain de ${place}.`,
         },
         {
           label: 'Risques & biodiversité',
@@ -783,26 +849,26 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
         aria-label="Assistant IA Mobile"
         className="h-full flex flex-col min-h-0 overflow-hidden bg-[#050811]"
       >
-        {/* Compact 3-Tab Segmented Control (Chat | Agent | Brief) + Direct Clear Button */}
-        <div className="px-3 pt-2 pb-2 border-b border-white/[0.07] shrink-0 flex items-center gap-2">
+        {/* Compact 4-Tab Segmented Control (Chat | Agent | Brief | Historique) + Direct Clear Button */}
+        <div className="px-3 pt-2 pb-2 border-b border-white/[0.07] shrink-0 flex items-center gap-1.5">
           <div
             role="tablist"
             aria-label="Modes de l'Assistant Mobile"
-            className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]"
+            className="flex-1 grid grid-cols-4 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]"
           >
             <button
               type="button"
               role="tab"
               onClick={() => setSubMode('chat')}
               aria-selected={subMode === 'chat'}
-              className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 px-2 min-w-0 phi-transition ${
+              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
                 subMode === 'chat'
                   ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
                   : 'text-slate-400'
               }`}
             >
-              <MorphIcon icon={MessageSquare} size={13} reducedMotion="user" />
-              <span>Chat</span>
+              <MorphIcon icon={MessageSquare} size={12} reducedMotion="user" />
+              <span className="truncate">{t('assistant.chat')}</span>
             </button>
             <button
               type="button"
@@ -810,46 +876,61 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               onClick={() => setSubMode('agent')}
               aria-selected={subMode === 'agent'}
               data-testid="phone-assistant-agent-tab"
-              className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 px-2 min-w-0 phi-transition ${
+              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
                 subMode === 'agent'
                   ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/40'
                   : 'text-slate-400'
               }`}
             >
-              <MorphIcon icon={Bot} size={13} reducedMotion="user" />
-              <span>Agent</span>
+              <MorphIcon icon={Bot} size={12} reducedMotion="user" />
+              <span className="truncate">{t('assistant.agent')}</span>
             </button>
             <button
               type="button"
               role="tab"
               onClick={() => setSubMode('brief')}
               aria-selected={subMode === 'brief'}
-              className={`min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 px-2 min-w-0 phi-transition ${
+              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
                 subMode === 'brief'
                   ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
                   : 'text-slate-400'
               }`}
             >
-              <MorphIcon icon={Sparkles} size={13} reducedMotion="user" />
-              <span>Brief</span>
+              <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
+              <span className="truncate">{t('assistant.brief')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              onClick={() => setSubMode('history')}
+              aria-selected={subMode === 'history'}
+              data-testid="phone-assistant-history-tab"
+              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
+                subMode === 'history'
+                  ? 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40'
+                  : 'text-slate-400'
+              }`}
+            >
+              <MorphIcon icon={History} size={12} reducedMotion="user" />
+              <span className="truncate">{t('assistant.history')}</span>
             </button>
           </div>
 
-          {subMode !== 'brief' && (
+          {(subMode === 'chat' || subMode === 'agent') && (
             <button
               type="button"
               onClick={handleClearChat}
               disabled={messages.length === 0 && !chatError}
-              aria-label="Effacer la conversation"
-              title="Effacer"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.05] border border-white/[0.08] text-slate-300 active:text-rose-300 flex items-center justify-center shrink-0 disabled:opacity-35"
+              aria-label={t('assistant.clearChat')}
+              title={t('assistant.newThread')}
+              className="min-w-[40px] min-h-[40px] rounded-xl bg-white/[0.05] border border-white/[0.08] text-slate-300 active:text-rose-300 flex items-center justify-center shrink-0 disabled:opacity-35"
             >
-              <MorphIcon icon={Trash2} size={15} reducedMotion="user" />
+              <MorphIcon icon={Trash2} size={14} reducedMotion="user" />
             </button>
           )}
         </div>
 
-        {/* BODY — MAXIMUM VERTICAL SPACE FOR MESSAGES OR STRUCTURED BRIEF */}
+        {/* BODY — MAXIMUM VERTICAL SPACE FOR MESSAGES, BRIEF, OR FIRESTORE HISTORY */}
         {subMode === 'brief' ? (
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3">
             <GemmaBriefView
@@ -860,6 +941,121 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               onRetryAnalysis={onRetryAnalysis}
               isPhone
             />
+          </div>
+        ) : subMode === 'history' ? (
+          <div
+            data-testid="assistant-history-panel"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3 space-y-3"
+          >
+            <div className="spatial-card rounded-2xl p-3 space-y-1">
+              <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
+                <MorphIcon icon={History} size={14} className="text-amber-300" reducedMotion="user" />
+                <span>{t('assistant.historyTitle')}</span>
+              </h2>
+              <p className="text-[11px] text-slate-400">{t('assistant.historySubtitle')}</p>
+            </div>
+
+            {!user ? (
+              <div className="spatial-card rounded-2xl p-5 text-center space-y-3">
+                <p className="text-xs text-slate-300 leading-relaxed">{t('assistant.signInPrompt')}</p>
+                <button
+                  type="button"
+                  onClick={() => void signInWithGoogle()}
+                  className="min-h-[44px] px-4 rounded-xl bg-sky-400 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-2"
+                >
+                  <MorphIcon icon={LogIn} size={14} reducedMotion="user" />
+                  <span>{t('action.signIn')}</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400 px-1">
+                    {t('assistant.savedChats')} ({chatSessions.length})
+                  </h3>
+                  {chatSessions.length === 0 ? (
+                    <p className="text-xs text-slate-400 spatial-card rounded-xl p-3">
+                      {t('assistant.noChats')}
+                    </p>
+                  ) : (
+                    chatSessions.map((session) => (
+                      <div
+                        key={session.id}
+                        className="spatial-card rounded-xl p-2.5 flex items-center gap-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void handleResumeSession(session)}
+                          disabled={loadingSessionId === session.id}
+                          className="flex-1 min-w-0 text-left space-y-0.5 py-0.5"
+                        >
+                          <p className="text-xs font-semibold text-white truncate">{session.title}</p>
+                          <p className="text-[10.5px] font-mono text-slate-400 truncate">
+                            {session.lastMode.toUpperCase()}
+                            {session.placeName ? ` · ${session.placeName}` : ''} ·{' '}
+                            {new Date(session.updatedAtMs).toLocaleDateString(
+                              lang === 'en' ? 'en-US' : 'fr-FR'
+                            )}
+                          </p>
+                        </button>
+                        {loadingSessionId === session.id ? (
+                          <MorphIcon
+                            icon={Loader2}
+                            size={14}
+                            className="animate-spin text-sky-400 shrink-0"
+                            reducedMotion="user"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSession(session.id)}
+                            aria-label={`Supprimer ${session.title}`}
+                            className="min-w-[38px] min-h-[38px] rounded-lg bg-white/[0.05] active:bg-rose-500/20 text-slate-400 active:text-rose-300 flex items-center justify-center shrink-0"
+                          >
+                            <MorphIcon icon={Trash2} size={13} reducedMotion="user" />
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 px-1">
+                    {t('assistant.savedZones')} ({savedAnalyses.length})
+                  </h3>
+                  {savedAnalyses.length === 0 ? (
+                    <p className="text-xs text-slate-400 spatial-card rounded-xl p-3">
+                      {t('assistant.noZones')}
+                    </p>
+                  ) : (
+                    savedAnalyses.map((zone) => (
+                      <button
+                        key={zone.id}
+                        type="button"
+                        onClick={() =>
+                          onSelectSavedZone?.(zone.latitude, zone.longitude, zone.placeName)
+                        }
+                        className="w-full spatial-card rounded-xl p-2.5 text-left flex items-center justify-between gap-2 active:bg-emerald-400/10"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {zone.placeName}
+                          </p>
+                          <p className="text-[10.5px] font-mono text-slate-400">
+                            {zone.latitude.toFixed(3)}, {zone.longitude.toFixed(3)} ·{' '}
+                            {zone.spectralIndex}
+                          </p>
+                        </div>
+                        <span className="px-2 py-1 rounded-lg bg-white/[0.06] text-xs font-mono font-bold text-sky-300 shrink-0 tabular-nums">
+                          {zone.riskScore}/100
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -1088,8 +1284,8 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
                   subMode === 'agent'
-                    ? 'Commande Agent Orbis...'
-                    : 'Poser une question...'
+                    ? t('assistant.placeholderAgent')
+                    : t('assistant.placeholderChat')
                 }
                 aria-label="Message pour l'assistant IA"
                 disabled={sending}

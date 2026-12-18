@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   AnalysisResponse,
+  ChatMessageItem,
+  ChatSessionDoc,
   CuratedItemDoc,
   CuratedKind,
   SavedAnalysisDoc,
@@ -13,13 +15,16 @@ import {
 } from '../types';
 import {
   auth,
+  deleteChatSessionDoc,
   deleteCuratedItemDoc,
   deleteSavedAnalysis,
   deleteWatchedZoneDoc,
+  fetchChatSessionMessages,
   googleProvider,
   saveAnalysisBookmark,
   saveCuratedItemDoc,
   saveWatchedZoneDoc,
+  subscribeChatSessions,
   subscribeCuratedItems,
   subscribeSavedAnalyses,
   subscribeWatchedZones,
@@ -65,6 +70,7 @@ interface FirebaseAuthContextValue {
   savedAnalyses: SavedAnalysisDoc[];
   curatedItems: CuratedItemDoc[];
   watchedZones: WatchedZoneDoc[];
+  chatSessions: ChatSessionDoc[];
   clearAuthError: () => void;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
@@ -76,6 +82,8 @@ interface FirebaseAuthContextValue {
   toggleWatchedZone: (zoneId: string, enabled: boolean) => Promise<void>;
   applyWatchedZoneEvaluations: (results: WatchZoneEvaluationResult[]) => Promise<void>;
   removeWatchedZone: (zoneId: string) => Promise<void>;
+  loadChatSessionMessages: (sessionId: string) => Promise<ChatMessageItem[]>;
+  removeChatSession: (sessionId: string) => Promise<void>;
 }
 
 const FirebaseAuthContext = createContext<FirebaseAuthContextValue | null>(null);
@@ -87,6 +95,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [authError, setAuthError] = useState<string | null>(null);
   const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysisDoc[]>([]);
   const [curatedItems, setCuratedItems] = useState<CuratedItemDoc[]>([]);
+  const [chatSessions, setChatSessions] = useState<ChatSessionDoc[]>([]);
   const [cloudWatchedZones, setCloudWatchedZones] = useState<WatchedZoneDoc[]>([]);
   const [localWatchedZones, setLocalWatchedZones] = useState<WatchedZoneDoc[]>(() =>
     loadLocalWatchedZones()
@@ -109,6 +118,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setSavedAnalyses([]);
         setCuratedItems([]);
         setCloudWatchedZones([]);
+        setChatSessions([]);
       }
     });
     return () => unsubscribe();
@@ -119,6 +129,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setSavedAnalyses([]);
       setCuratedItems([]);
       setCloudWatchedZones([]);
+      setChatSessions([]);
       return;
     }
 
@@ -146,10 +157,19 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
     );
 
+    const unsubChats = subscribeChatSessions(
+      user.uid,
+      (sessions) => setChatSessions(sessions),
+      () => {
+        // Keep chat usable if Firestore permission/offline occurs
+      }
+    );
+
     return () => {
       unsubSaved();
       unsubCurated();
       unsubWatched();
+      unsubChats();
     };
   }, [authReady, user]);
 
@@ -332,6 +352,23 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     [cloudWatchedZones, user]
   );
 
+  const loadChatSessionMessages = useCallback(
+    async (sessionId: string): Promise<ChatMessageItem[]> => {
+      if (!user) return [];
+      return fetchChatSessionMessages(user.uid, sessionId);
+    },
+    [user]
+  );
+
+  const removeChatSession = useCallback(
+    async (sessionId: string): Promise<void> => {
+      if (!user) return;
+      setAuthError(null);
+      await deleteChatSessionDoc(user.uid, sessionId);
+    },
+    [user]
+  );
+
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
   const value = useMemo<FirebaseAuthContextValue>(
@@ -343,6 +380,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       savedAnalyses,
       curatedItems,
       watchedZones,
+      chatSessions,
       clearAuthError,
       signInWithGoogle,
       signOutUser,
@@ -354,6 +392,8 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       toggleWatchedZone,
       applyWatchedZoneEvaluations,
       removeWatchedZone,
+      loadChatSessionMessages,
+      removeChatSession,
     }),
     [
       user,
@@ -363,6 +403,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       savedAnalyses,
       curatedItems,
       watchedZones,
+      chatSessions,
       clearAuthError,
       signInWithGoogle,
       signOutUser,
@@ -374,6 +415,8 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       toggleWatchedZone,
       applyWatchedZoneEvaluations,
       removeWatchedZone,
+      loadChatSessionMessages,
+      removeChatSession,
     ]
   );
 

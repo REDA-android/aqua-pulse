@@ -19,6 +19,8 @@ import {
   upsertAgentState,
 } from './services/agentBridge.ts';
 import { runOrbisAgentTurn } from './services/orbisAgentRunner.ts';
+import { runSiteWebResearch } from './services/siteResearch.ts';
+import { generateGeologicalVectorDiagram } from './services/vectorDiagram.ts';
 import { analyzeAlphaEarthGee } from './services/alphaEarthGee.ts';
 import { getAppleMapsToken } from './services/appleMapsToken.ts';
 import { TtlCache } from './services/cache.ts';
@@ -178,7 +180,7 @@ export function createApiApp(): Express {
     const isVercel = Boolean(process.env.VERCEL);
     res.json({
       status: 'ok',
-      service: 'TERRA-PULSE Planetary Hydric Engine v2',
+      service: 'Orbis Planetary & Geological Engine v2',
       runtime: isVercel ? 'vercel-serverless' : 'node-server',
       capabilities: {
         liveWebSocket: !isVercel || Boolean(process.env.LIVE_VOICE_WS_URL),
@@ -1096,7 +1098,7 @@ export function createApiApp(): Express {
           'accept-language': 'fr,en',
         });
         const resp = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-          headers: { 'User-Agent': 'AQUA-PULSE-HackOut2027/2.0' },
+          headers: { 'User-Agent': 'Orbis-Planetary/2.0' },
           signal: AbortSignal.timeout(10000),
         });
         if (!resp.ok) {
@@ -1734,6 +1736,68 @@ export function createApiApp(): Express {
       res.status(isTimeout ? 504 : resolveApiErrorStatus(err)).json({ detail: msg });
     } finally {
       res.off('close', onClose);
+    }
+  });
+
+  app.post('/api/research/site', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const lat = parseCoord(body.latitude, -90, 90);
+    const lon = parseCoord(body.longitude, -180, 180);
+    if (lat === null || lon === null) {
+      res.status(400).json({ detail: 'Latitude et longitude valides requises.' });
+      return;
+    }
+
+    try {
+      const report = await runSiteWebResearch({
+        latitude: lat,
+        longitude: lon,
+        placeName: typeof body.placeName === 'string' ? body.placeName : undefined,
+        focusTopic: typeof body.focusTopic === 'string' ? body.focusTopic : undefined,
+        language: body.language === 'en' ? 'en' : 'fr',
+        telemetrySummary:
+          typeof body.telemetrySummary === 'string' ? body.telemetrySummary : undefined,
+      });
+      res.json(report);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(resolveApiErrorStatus(err)).json({ detail: msg });
+    }
+  });
+
+  app.post('/api/vector-diagram/generate', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const lat = parseCoord(body.latitude, -90, 90);
+    const lon = parseCoord(body.longitude, -180, 180);
+    if (lat === null || lon === null) {
+      res.status(400).json({ detail: 'Latitude et longitude valides requises.' });
+      return;
+    }
+
+    const numOrNull = (v: unknown): number | null =>
+      typeof v === 'number' && Number.isFinite(v) ? v : null;
+
+    try {
+      const doc = await generateGeologicalVectorDiagram({
+        latitude: lat,
+        longitude: lon,
+        placeName: typeof body.placeName === 'string' ? body.placeName : undefined,
+        language: body.language === 'en' ? 'en' : 'fr',
+        elevationM: numOrNull(body.elevationM),
+        soilPh: numOrNull(body.soilPh),
+        soilTexture: typeof body.soilTexture === 'string' ? body.soilTexture : null,
+        clayPct: numOrNull(body.clayPct),
+        sandPct: numOrNull(body.sandPct),
+        siltPct: numOrNull(body.siltPct),
+        seismicCount: numOrNull(body.seismicCount),
+        maxQuakeMag: numOrNull(body.maxQuakeMag),
+        wetnessPct: numOrNull(body.wetnessPct),
+        spectralIndex: typeof body.spectralIndex === 'string' ? body.spectralIndex : null,
+      });
+      res.json(doc);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(resolveApiErrorStatus(err)).json({ detail: msg });
     }
   });
 

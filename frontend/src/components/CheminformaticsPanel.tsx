@@ -264,7 +264,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                   type="text"
                   value={chemQuery}
                   onChange={(e) => setChemQuery(e.target.value)}
-                  placeholder="Molécule, polluant hydrique ou SMILES (ex: Atrazine)..."
+                  placeholder="Molécule, minéral, traceur environnemental ou SMILES (ex: Atrazine)..."
                   aria-label="Rechercher une molécule ChEMBL ou PubChem"
                   className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#050811] border border-white/10 focus:border-sky-400/60 focus:outline-none text-xs text-white placeholder-slate-500"
                 />

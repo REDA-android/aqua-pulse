@@ -39,4 +39,5 @@ test('Dirty Dozen security gates are present (verified email, PII isolation, has
   assert.match(rules, /isValidWatchedZone\(incoming\(\)\)/);
   assert.match(rules, /data\.aoiBbox is list && data\.aoiBbox\.size\(\) == 4/);
   assert.match(rules, /existing\(\)\.ownerId == request\.auth\.uid/);
+  assert.match(rules, /\['standard', 'fast', 'search', 'maps', 'agent'\]/);
 });

@@ -117,7 +117,7 @@ export function buildSystemInstruction(ctx?: AssistantLocationContext, concise =
       `Coordonnées : ${ctx.latitude.toFixed(4)}, ${ctx.longitude.toFixed(4)}`,
     ];
     if (typeof ctx.riskScore === 'number') {
-      locParts.push(`Risque hydrique : ${ctx.riskScore}/100 (${ctx.riskLabel || ctx.riskLevel || 'N/A'})`);
+      locParts.push(`Indice terrain & aléas : ${ctx.riskScore}/100 (${ctx.riskLabel || ctx.riskLevel || 'N/A'})`);
     }
     if (typeof ctx.soilWetnessRootPct === 'number') {
       locParts.push(`Humidité racinaire 30j : ${ctx.soilWetnessRootPct.toFixed(1)}%`);
@@ -126,7 +126,7 @@ export function buildSystemInstruction(ctx?: AssistantLocationContext, concise =
       locParts.push(`Précipitations 30j : ${ctx.precip30dMm.toFixed(1)} mm`);
     }
     if (typeof ctx.waterBalance7dMm === 'number') {
-      locParts.push(`Bilan hydrique 7j : ${ctx.waterBalance7dMm.toFixed(1)} mm`);
+      locParts.push(`Bilan eau-sol 7j (P - ET0) : ${ctx.waterBalance7dMm.toFixed(1)} mm`);
     }
     if (ctx.spectralIndex) {
       locParts.push(`Indice spectral actif : ${ctx.spectralIndex}`);

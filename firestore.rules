@@ -75,7 +75,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['ownerId', 'title', 'mode', 'placeName', 'createdAt', 'updatedAt'])
         && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
-        && data.mode is string && data.mode in ['standard', 'fast', 'search', 'maps']
+        && data.mode is string && data.mode in ['standard', 'fast', 'search', 'maps', 'agent']
         && (!('placeName' in data) || (data.placeName is string && data.placeName.size() <= 120))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -89,7 +89,7 @@ service cloud.firestore {
         && data.sessionId is string && data.sessionId == sessionId && isValidId(data.sessionId)
         && data.role is string && data.role in ['user', 'model']
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 8000
-        && data.mode is string && data.mode in ['standard', 'fast', 'search', 'maps']
+        && data.mode is string && data.mode in ['standard', 'fast', 'search', 'maps', 'agent']
         && data.createdAt is timestamp;
     }
 

@@ -8,6 +8,8 @@ import {
   ExternalLink,
   FlaskConical,
   GitBranch,
+  Globe,
+  Layers,
   Loader2,
   Scale,
   Search,
@@ -29,10 +31,19 @@ import {
   SemanticRankedCandidate,
 } from '../types';
 import { CheminformaticsPanel } from './CheminformaticsPanel';
+import { SiteResearchPanel } from './SiteResearchPanel';
+import { EditableVectorLayersPanel } from './EditableVectorLayersPanel';
+import { useLanguage } from '../contexts/LanguageContext';
 import { buildLabDatasetFilename } from '../config/brand';
+
+export type LabSectionId = 'research' | 'vector' | 'literature' | 'chem' | 'curator';
 
 interface Props {
   analysis: AnalysisResponse | null;
+  selectedCoords: { lat: number; lon: number; name?: string } | null;
+  activeSpectralIndex?: string;
+  activeSection?: LabSectionId;
+  onChangeSection?: (section: LabSectionId) => void;
   isSignedIn: boolean;
   curatedItems: CuratedItemDoc[];
   onRequireSignIn: () => Promise<void>;
@@ -61,13 +72,23 @@ const LITERATURE_SOURCES: Array<{ id: LiteratureSource | 'all'; label: string }>
 export const ScienceLabView: React.FC<Props> = React.memo(
   ({
     analysis,
+    selectedCoords,
+    activeSpectralIndex,
+    activeSection,
+    onChangeSection,
     isSignedIn,
     curatedItems,
     onRequireSignIn,
     onCurateItem,
     onDeleteCuratedItem,
   }) => {
-    const [labSection, setLabSection] = useState<'literature' | 'chem' | 'curator'>('literature');
+    const { t } = useLanguage();
+    const [internalSection, setInternalSection] = useState<LabSectionId>('research');
+    const labSection = activeSection ?? internalSection;
+    const setLabSection = (section: LabSectionId) => {
+      setInternalSection(section);
+      onChangeSection?.(section);
+    };
 
     // Literature, Trials & GitHub state
     const [litQuery, setLitQuery] = useState('');
@@ -229,55 +250,104 @@ export const ScienceLabView: React.FC<Props> = React.memo(
     };
 
     return (
-      <section aria-label="Laboratoire Scientifique & Chémoinformatique" className="space-y-3">
-        {/* Top Lab Navigation */}
+      <section aria-label="Studio Géosciences, Recherche Web & Diagrammes Vectoriels" className="space-y-3">
+        {/* Top Lab Navigation (5 responsive touch-friendly tabs) */}
         <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#050811] border border-white/[0.08]"
+          className="flex items-center gap-1 overflow-x-auto mobile-scroller p-1 rounded-xl bg-[#050811] border border-white/[0.08]"
           role="tablist"
         >
           <button
             type="button"
             role="tab"
+            data-testid="lab-tab-research"
+            aria-selected={labSection === 'research'}
+            onClick={() => setLabSection('research')}
+            className={`flex-1 min-w-[74px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+              labSection === 'research'
+                ? 'bg-indigo-400/20 text-indigo-200 ring-1 ring-indigo-400/40 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Globe size={12} />
+            <span>{t('lab.research')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-testid="lab-tab-vector"
+            aria-selected={labSection === 'vector'}
+            onClick={() => setLabSection('vector')}
+            className={`flex-1 min-w-[74px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+              labSection === 'vector'
+                ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Layers size={12} />
+            <span>{t('lab.vector')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-testid="lab-tab-literature"
             aria-selected={labSection === 'literature'}
             onClick={() => setLabSection('literature')}
-            className={`h-9 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`flex-1 min-w-[68px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
               labSection === 'literature'
                 ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <BookOpen size={13} />
-            <span>Veille & Code</span>
+            <BookOpen size={12} />
+            <span>{t('lab.literature')}</span>
           </button>
           <button
             type="button"
             role="tab"
+            data-testid="lab-tab-chem"
             aria-selected={labSection === 'chem'}
             onClick={() => setLabSection('chem')}
-            className={`h-9 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`flex-1 min-w-[66px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
               labSection === 'chem'
-                ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40 shadow-sm'
+                ? 'bg-teal-400/20 text-teal-200 ring-1 ring-teal-400/40 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <FlaskConical size={13} />
-            <span>Chimie & MS</span>
+            <FlaskConical size={12} />
+            <span>{t('lab.chem')}</span>
           </button>
           <button
             type="button"
             role="tab"
+            data-testid="lab-tab-curator"
             aria-selected={labSection === 'curator'}
             onClick={() => setLabSection('curator')}
-            className={`h-9 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`flex-1 min-w-[78px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
               labSection === 'curator'
-                ? 'bg-indigo-400/20 text-indigo-200 ring-1 ring-indigo-400/40 shadow-sm'
+                ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/40 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Database size={13} />
-            <span>Curateur ({curatedItems.length})</span>
+            <Database size={12} />
+            <span>
+              {t('lab.curator')} ({curatedItems.length})
+            </span>
           </button>
         </div>
+
+        {/* SECTION 0A: Cited Site Web Research */}
+        {labSection === 'research' && (
+          <SiteResearchPanel analysis={analysis} selectedCoords={selectedCoords} />
+        )}
+
+        {/* SECTION 0B: Editable Geological Vector Layers */}
+        {labSection === 'vector' && (
+          <EditableVectorLayersPanel
+            analysis={analysis}
+            selectedCoords={selectedCoords}
+            activeSpectralIndex={activeSpectralIndex}
+          />
+        )}
 
         {/* SECTION 1: Literature (OpenAlex, arXiv, EuropePMC, bioRxiv), ClinicalTrials, GitHub + Embeddings */}
         {labSection === 'literature' && (

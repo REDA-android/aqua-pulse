@@ -6,6 +6,7 @@ import {
   BellRing,
   Crosshair,
   Database,
+  FlaskConical,
   FolderOpen,
   Loader2,
   MessageSquare,
@@ -19,6 +20,8 @@ import {
 } from 'lucide';
 import { AnalysisResponse, BasemapId, StudioTab } from '../../types';
 import { APP_BRAND } from '../../config/brand';
+import { useLanguage } from '../../contexts/LanguageContext';
+import type { I18nKey } from '../../utils/i18n';
 import { resolvePlatformShortcut } from '../../utils/appUiMotion';
 import { LiquidGlassSurface } from '../LiquidGlassSurface';
 import { AnimatedNumber } from '../ui/AnimatedNumber';
@@ -54,12 +57,13 @@ interface Props {
   ecoButton?: React.ReactNode;
 }
 
-const STUDIO_TABS: Array<{ id: StudioTab; label: string; icon: any }> = [
-  { id: 'telemetry', label: 'Analyse', icon: Activity },
-  { id: 'satellite', label: 'Satellite', icon: Satellite },
-  { id: 'monitoring', label: 'Veille', icon: BellRing },
-  { id: 'catalog', label: 'Catalogue', icon: Database },
-  { id: 'assistant', label: 'Assistant', icon: MessageSquare },
+const STUDIO_TABS: Array<{ id: StudioTab; labelKey: I18nKey; icon: any }> = [
+  { id: 'telemetry', labelKey: 'nav.telemetry', icon: Activity },
+  { id: 'satellite', labelKey: 'nav.satellite', icon: Satellite },
+  { id: 'monitoring', labelKey: 'nav.monitoring', icon: BellRing },
+  { id: 'catalog', labelKey: 'nav.catalog', icon: Database },
+  { id: 'lab', labelKey: 'nav.lab', icon: FlaskConical },
+  { id: 'assistant', labelKey: 'nav.assistant', icon: MessageSquare },
 ];
 
 /**
@@ -98,6 +102,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
     ecoButton,
   }) => {
     const searchInputRef = useRef<HTMLInputElement>(null);
+    const { t } = useLanguage();
     const shortcutLabel = useMemo(
       () =>
         resolvePlatformShortcut(
@@ -133,11 +138,11 @@ export const DesktopShell: React.FC<Props> = React.memo(
           value: tab.id,
           label:
             tab.id === 'monitoring' && activeAlertCount > 0
-              ? `Veille (${activeAlertCount})`
-              : tab.label,
+              ? `${t(tab.labelKey)} (${activeAlertCount})`
+              : t(tab.labelKey),
           icon: <MorphIcon icon={tab.icon} size={14} strokeWidth={2.1} spring="snappy" reducedMotion="user" />,
         })),
-      [activeAlertCount]
+      [activeAlertCount, t]
     );
 
     return (
@@ -204,7 +209,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
                   type="search"
                   value={query}
                   onChange={(e) => onChangeQuery(e.target.value)}
-                  placeholder="Rechercher lieu, formation géologique, coordonnées..."
+                  placeholder={t('search.desktopPlaceholder')}
                   aria-label="Nom du lieu à analyser"
                   className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none min-w-0"
                 />
@@ -292,7 +297,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
                 icon={<MorphIcon icon={RotateCcw} size={14} reducedMotion="user" />}
                 className="aq-glisse-btn !h-11"
               >
-                Reset
+                {t('action.reset')}
               </Button>
             )}
 
@@ -315,11 +320,11 @@ export const DesktopShell: React.FC<Props> = React.memo(
               className="aq-glisse-btn !h-11"
             >
               <span className="inline-flex items-center gap-1.5">
-                <span>Studio</span>
+                <span>{t('action.studio')}</span>
                 {activeAlertCount > 0 && (
                   <span
                     className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white font-mono text-[10px] font-bold tabular-nums"
-                    title={`${activeAlertCount} alerte(s) hydrique(s) active(s)`}
+                    title={`${activeAlertCount} active alert(s)`}
                   >
                     <AnimatedNumber value={activeAlertCount} durationMs={320} />
                   </span>
@@ -422,7 +427,10 @@ export const DesktopShell: React.FC<Props> = React.memo(
               aria-label="Sections du Studio"
               className="px-3 py-2.5 border-b border-white/[0.08] shrink-0 overflow-visible"
             >
-              <div className="aq-cqi-host overflow-visible">
+              <div
+                className="aq-cqi-host overflow-visible"
+                style={{ '--aq-dock-tabs': STUDIO_TABS.length } as React.CSSProperties}
+              >
                 <TabBar
                   className="aq-dock-tabbar"
                   items={tabBarItems}
@@ -442,7 +450,7 @@ export const DesktopShell: React.FC<Props> = React.memo(
                 <Spinner size="sm" className="text-sky-400 shrink-0" />
                 <div className="min-w-0">
                   <p className="font-semibold text-sky-100 truncate">
-                    Analyse satellitaire en cours...
+                    {t('status.analyzingSatellite')}
                   </p>
                   <p className="text-phi-micro text-sky-300/80 truncate">
                     NASA POWER (30j) · WeatherNext (7j) · GIBS

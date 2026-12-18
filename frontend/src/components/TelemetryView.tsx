@@ -21,8 +21,11 @@ import {
   Map as MapIcon,
   AlertTriangle,
   RefreshCw,
+  Globe,
+  Layers,
 } from 'lucide';
 import { isMissingMetricValue } from '../utils/mobileFormatting';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   AnalysisResponse,
   HydricRisk,
@@ -57,6 +60,8 @@ const RiskHeroCard = React.memo<{
   onRequireSignIn?: () => Promise<void>;
   onOpenTimeSeries?: () => void;
   onOpenAlerts?: () => void;
+  onOpenSiteResearch?: () => void;
+  onOpenVectorStudio?: () => void;
   isPhone?: boolean;
 }>(({
   data,
@@ -71,8 +76,11 @@ const RiskHeroCard = React.memo<{
   onRequireSignIn,
   onOpenTimeSeries,
   onOpenAlerts,
+  onOpenSiteResearch,
+  onOpenVectorStudio,
   isPhone = false,
 }) => {
+  const { t } = useLanguage();
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportedJustNow, setExportedJustNow] = useState(false);
   const [savingZone, setSavingZone] = useState(false);
@@ -184,8 +192,8 @@ const RiskHeroCard = React.memo<{
       {/* Clear score reading guide on mobile */}
       {isPhone && (
         <p className="text-[11px] text-slate-300 bg-[#050811]/70 border border-white/[0.06] rounded-xl px-2.5 py-1.5 leading-snug">
-          <span className="font-semibold text-sky-300">Lecture du score :</span> 0 = équilibre
-          hydrique favorable · 100 = stress sévère.
+          <span className="font-semibold text-sky-300">{t('telemetry.scoreGuideLabel')}</span>{' '}
+          {t('telemetry.scoreGuideDesc')}
         </p>
       )}
 
@@ -199,7 +207,7 @@ const RiskHeroCard = React.memo<{
             type="button"
             onClick={handleExportPdf}
             disabled={exportingPdf}
-            aria-label="Exporter Rapport PDF complet avec analyses, indices spectraux actifs et graphiques de tendance"
+            aria-label={t('telemetry.exportPdf')}
             className={`h-9 px-1.5 rounded-xl text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 border transition-all disabled:opacity-50 whitespace-nowrap ${
               exportedJustNow
                 ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
@@ -214,7 +222,7 @@ const RiskHeroCard = React.memo<{
               className="shrink-0"
               reducedMotion="user"
             />
-            <span>{exportedJustNow ? 'Prêt' : 'PDF'}</span>
+            <span>{exportedJustNow ? t('telemetry.pdfReady') : t('telemetry.pdf')}</span>
           </button>
 
           <button
@@ -253,18 +261,18 @@ const RiskHeroCard = React.memo<{
               className="shrink-0"
               reducedMotion="user"
             />
-            <span>{savedJustNow ? 'OK' : 'Sauver'}</span>
+            <span>{savedJustNow ? 'OK' : t('telemetry.save')}</span>
           </button>
 
           {onOpenTimeSeries && (
             <button
               type="button"
               onClick={onOpenTimeSeries}
-              aria-label="Ouvrir les séries multi-dates"
+              aria-label={t('telemetry.series')}
               className="h-9 px-1.5 rounded-xl bg-white/[0.05] active:bg-sky-400/15 border border-white/10 text-[10.5px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
             >
               <MorphIcon icon={TrendingUp} size={13} className="text-sky-400 shrink-0" reducedMotion="user" />
-              <span>Séries</span>
+              <span>{t('telemetry.series')}</span>
             </button>
           )}
 
@@ -272,11 +280,11 @@ const RiskHeroCard = React.memo<{
             <button
               type="button"
               onClick={onOpenAlerts}
-              aria-label="Créer une alerte hydrique"
+              aria-label={t('telemetry.createAlertAria')}
               className="h-9 px-1.5 rounded-xl bg-white/[0.05] active:bg-amber-400/15 border border-white/10 text-[10.5px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
             >
               <MorphIcon icon={BellRing} size={13} className="text-amber-400 shrink-0" reducedMotion="user" />
-              <span>Alerte</span>
+              <span>{t('telemetry.alert')}</span>
             </button>
           )}
         </div>
@@ -369,6 +377,31 @@ const RiskHeroCard = React.memo<{
             </div>
           )}
         </>
+      )}
+
+      {(onOpenSiteResearch || onOpenVectorStudio) && (
+        <div className="grid grid-cols-2 gap-2 pt-0.5" data-testid="telemetry-geo-studio-shortcuts">
+          {onOpenSiteResearch && (
+            <button
+              type="button"
+              onClick={onOpenSiteResearch}
+              className="min-h-[38px] px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 active:bg-indigo-500/30 border border-indigo-400/35 text-[11px] font-semibold text-indigo-100 inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <MorphIcon icon={Globe} size={13} className="text-indigo-300 shrink-0" reducedMotion="user" />
+              <span className="truncate">{t('telemetry.openSiteResearch')}</span>
+            </button>
+          )}
+          {onOpenVectorStudio && (
+            <button
+              type="button"
+              onClick={onOpenVectorStudio}
+              className="min-h-[38px] px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 active:bg-emerald-500/30 border border-emerald-400/35 text-[11px] font-semibold text-emerald-100 inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <MorphIcon icon={Layers} size={13} className="text-emerald-300 shrink-0" reducedMotion="user" />
+              <span className="truncate">{t('telemetry.openVectorStudio')}</span>
+            </button>
+          )}
+        </div>
       )}
       </div>
     </SpotlightCard>
@@ -826,11 +859,12 @@ const RiskBreakdownCard = React.memo<{
     [factors]
   );
 
+  const { t } = useLanguage();
   return (
     <div className={isPhone ? 'space-y-2.5' : 'spatial-card rounded-2xl p-3.5 space-y-3'}>
       {!isPhone && (
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Décomposition du Risque Hydrique
+          {t('telemetry.breakdownTitle')}
         </h3>
       )}
       <div className="space-y-2.5">
@@ -957,15 +991,16 @@ const SavedZonesCard = React.memo<{
   onSelect: (lat: number, lon: number, name?: string) => void;
   onDelete: (id: string) => void;
 }>(({ items, onSelect, onDelete }) => {
+  const { t } = useLanguage();
   if (items.length === 0) return null;
 
   return (
     <div className="spatial-card rounded-2xl p-3.5 space-y-2.5">
       <div className="flex items-center justify-between">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-          Zones enregistrées ({items.length})
+          {t('telemetry.savedZonesTitle')} ({items.length})
         </h3>
-        <span className="text-[10px] font-mono text-slate-500">Synchronisé</span>
+        <span className="text-[10px] font-mono text-slate-500">{t('telemetry.synced')}</span>
       </div>
       <div className="space-y-1.5">
         {items.slice(0, 8).map((item) => (
@@ -1018,6 +1053,8 @@ interface Props {
   onDeleteSavedZone: (id: string) => void;
   onOpenTimeSeries?: () => void;
   onOpenAlerts?: () => void;
+  onOpenSiteResearch?: () => void;
+  onOpenVectorStudio?: () => void;
   onOpenMap?: () => void;
   onUseGps?: () => void;
   gpsBusy?: boolean;
@@ -1046,12 +1083,15 @@ export const TelemetryView: React.FC<Props> = React.memo(
     onDeleteSavedZone,
     onOpenTimeSeries,
     onOpenAlerts,
+    onOpenSiteResearch,
+    onOpenVectorStudio,
     onOpenMap,
     onUseGps,
     gpsBusy = false,
     loading = false,
     isPhone = false,
   }) => {
+    const { t } = useLanguage();
     if (!data && loading) {
       return <TelemetrySkeleton compact={isPhone} />;
     }
@@ -1095,10 +1135,10 @@ export const TelemetryView: React.FC<Props> = React.memo(
 
             <div className="space-y-1.5">
               <h2 id="empty-telemetry-heading" className="text-[15px] font-bold text-white">
-                En attente d&apos;une zone sur Terre
+                {t('telemetry.waitingZone')}
               </h2>
               <p className="text-xs text-slate-400 leading-relaxed max-w-[280px] mx-auto">
-                Sélectionnez un point sur la carte ou lancez une géolocalisation pour charger l&apos;analyse complète.
+                {t('telemetry.waitingZoneDesc')}
               </p>
             </div>
 
@@ -1110,7 +1150,7 @@ export const TelemetryView: React.FC<Props> = React.memo(
                   className="min-h-[42px] px-4 rounded-xl bg-sky-500/18 hover:bg-sky-500/26 active:bg-sky-500/32 border border-sky-400/45 text-sky-100 text-xs font-semibold inline-flex items-center gap-2 transition-colors"
                 >
                   <MorphIcon icon={MapIcon} size={15} reducedMotion="user" />
-                  <span>Choisir sur la carte</span>
+                  <span>{t('telemetry.pickOnMap')}</span>
                 </button>
               )}
               {onUseGps && (
@@ -1121,13 +1161,13 @@ export const TelemetryView: React.FC<Props> = React.memo(
                   className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.16] border border-white/12 text-slate-100 text-xs font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
                 >
                   <MorphIcon icon={LocateFixed} size={15} className="text-emerald-300" reducedMotion="user" />
-                  <span>{gpsBusy ? 'Localisation...' : 'Ma position GPS'}</span>
+                  <span>{gpsBusy ? t('telemetry.locating') : t('telemetry.myGps')}</span>
                 </button>
               )}
             </div>
 
             <p className="text-[11px] text-slate-500 pt-2 border-t border-white/[0.06]">
-              Climat &amp; Eau · Sols &amp; Végétation · Biodiversité &amp; Risques
+              {t('telemetry.footerTags')}
             </p>
           </div>
           <SavedZonesCard
@@ -1188,6 +1228,8 @@ export const TelemetryView: React.FC<Props> = React.memo(
           onRequireSignIn={onRequireSignIn}
           onOpenTimeSeries={onOpenTimeSeries}
           onOpenAlerts={onOpenAlerts}
+          onOpenSiteResearch={onOpenSiteResearch}
+          onOpenVectorStudio={onOpenVectorStudio}
           isPhone={isPhone}
         />
         <WeatherAlertsCard weathernext={data.weathernext} isPhone={isPhone} />
@@ -1229,8 +1271,8 @@ export const TelemetryView: React.FC<Props> = React.memo(
             </MobileTelemetryAccordion>
 
             <MobileTelemetryAccordion
-              title="Décomposition du risque"
-              subtitle="Pondération des facteurs hydriques"
+              title={t('telemetry.breakdownTitle')}
+              subtitle={t('telemetry.breakdownSubtitle')}
               badge={`${data.risk.score}/100`}
             >
               <RiskBreakdownCard factors={data.risk.factors} isPhone />
