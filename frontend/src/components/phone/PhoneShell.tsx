@@ -5,12 +5,17 @@ import { MorphIcon } from 'morphicons/react';
 import {
   Activity,
   ChevronLeft,
+  Compass,
   Database,
+  Globe,
   Layers,
   Loader2,
+  LogIn,
   Map,
   MessageSquare,
+  Mountain,
   RotateCcw,
+  RotateCw,
   Satellite,
   Search,
   X,
@@ -24,9 +29,15 @@ import {
   StudioTab,
 } from '../../types';
 import { SheetDetent } from '../../utils/viewportLayout';
-import { PHONE_BAR_SPRING, PhoneBarVisualMode } from '../../utils/mobileNavBehavior';
+import {
+  computePhoneTopBarLayout,
+  PHONE_BAR_SPRING,
+  PhoneBarVisualMode,
+} from '../../utils/mobileNavBehavior';
 import { usePhoneBarInteraction } from '../../hooks/usePhoneBarInteraction';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useFirebaseAuth } from '../../contexts/FirebaseAuthContext';
+import { PhoneAuthSheet } from './PhoneAuthSheet';
 import { PhoneBasemapSheet } from './PhoneBasemapSheet';
 import { PhoneQuickSearchPopover } from './PhoneQuickSearchPopover';
 
@@ -83,6 +94,10 @@ interface Props {
   isMapInteracting?: boolean;
   onBarModeChange?: (mode: PhoneBarVisualMode) => void;
   ecoButton?: React.ReactNode;
+  isEco?: boolean;
+  isOffline?: boolean;
+  networkSummary?: string;
+  onToggleEco?: () => void;
 }
 
 import type { I18nKey } from '../../utils/i18n';
@@ -134,7 +149,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
     onSubmitSearch,
     searchResults,
     onQuickSelectLocation,
-    authButton,
+    authButton: _authButton,
     gpsBusy,
     onGps,
     isNativeFsSupported,
@@ -153,12 +168,32 @@ export const PhoneShell: React.FC<Props> = React.memo(
     isMapInteracting = false,
     onBarModeChange,
     ecoButton,
+    isEco = false,
+    isOffline = false,
+    networkSummary = '',
+    onToggleEco,
   }) => {
     const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+    const [authSheetOpen, setAuthSheetOpen] = useState(false);
     const geoJsonInputRef = useRef<HTMLInputElement>(null);
     const { t } = useLanguage();
+    const {
+      user,
+      authBusy,
+      authError,
+      clearAuthError,
+      signInWithGoogle,
+      signOutUser,
+      savedAnalyses,
+      watchedZones,
+      chatSessions,
+    } = useFirebaseAuth();
 
     const isMapView = sheetDetent === 'compact';
+    const topBarLayout = useMemo(
+      () => computePhoneTopBarLayout(viewportWidth, viewportHeight),
+      [viewportWidth, viewportHeight]
+    );
 
     const {
       barMode,
@@ -198,7 +233,10 @@ export const PhoneShell: React.FC<Props> = React.memo(
       if (!isMapView || basemapPickerOpen) {
         setQuickSearchOpen(false);
       }
-    }, [isMapView, basemapPickerOpen]);
+      if (!isMapView || basemapPickerOpen || quickSearchOpen) {
+        setAuthSheetOpen(false);
+      }
+    }, [isMapView, basemapPickerOpen, quickSearchOpen]);
 
     const locationTitle =
       analysis?.location.name ||
@@ -274,44 +312,69 @@ export const PhoneShell: React.FC<Props> = React.memo(
           aria-hidden="true"
         />
 
-        {/* 1. VUE CARTE — CLEAN TOP-RIGHT LIQUID GLASS CONTROLS (Brand pill temporarily hidden) */}
+        {/* 1. VUE CARTE — ADAPTIVE SAFE-AREA TOP BAR (Recherche, Carte 3D, Calques, Connexion) */}
         {isMapView && !voiceFullscreenActive && !splashActive && (
           <header
             role="banner"
-            className={`fixed left-3 right-3 z-30 pointer-events-none flex items-center justify-end gap-2 ${
-              gmpQuotaExceeded ? 'top-12' : 'top-3'
-            }`}
+            style={{
+              top: gmpQuotaExceeded
+                ? 'calc(env(safe-area-inset-top, 0px) + 46px)'
+                : 'calc(env(safe-area-inset-top, 0px) + 10px)',
+              left: 'max(12px, env(safe-area-inset-left, 0px))',
+              right: 'max(12px, env(safe-area-inset-right, 0px))',
+              gap: `${topBarLayout.gapPx}px`,
+            }}
+            className="fixed z-30 pointer-events-none flex items-center justify-between"
           >
-            <div className="aq-phone-top-actions pointer-events-auto flex items-center gap-2 shrink-0">
-              <Button
-                type="button"
-                variant={quickSearchOpen ? 'filled' : 'glass'}
-                tint={quickSearchOpen ? '#0284c7' : undefined}
-                size="lg"
-                onClick={() => {
-                  setQuickSearchOpen((v) => !v);
-                }}
-                aria-haspopup="dialog"
-                aria-expanded={quickSearchOpen}
-                aria-label="Rechercher un lieu, coordonnées, formations et outils AOI"
-                data-testid="phone-quick-search-btn"
-                icon={
-                  <MorphIcon
-                    icon={quickSearchOpen ? X : isLoading ? Loader2 : Search}
-                    size={15}
-                    className={
-                      quickSearchOpen
-                        ? 'text-white'
-                        : isLoading
-                        ? 'animate-spin text-sky-400'
-                        : 'text-sky-400'
-                    }
-                    reducedMotion="user"
-                  />
+            {/* Dedicated Search Trigger Pill */}
+            <button
+              type="button"
+              onClick={() => {
+                setAuthSheetOpen(false);
+                setQuickSearchOpen((v) => !v);
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={quickSearchOpen}
+              aria-label="Rechercher un lieu, coordonnées, formations et outils AOI"
+              data-testid="phone-quick-search-btn"
+              className={`pointer-events-auto flex-1 min-w-0 h-11 min-h-[44px] rounded-full border px-3 flex items-center gap-2 text-left backdrop-blur-md shadow-[0_10px_28px_rgba(2,6,18,0.45)] phi-transition active:scale-[0.98] ${
+                quickSearchOpen
+                  ? 'bg-sky-600/90 border-sky-300/60 text-white'
+                  : 'bg-[#091224]/70 border-white/25 text-slate-200'
+              }`}
+            >
+              <MorphIcon
+                icon={quickSearchOpen ? X : isLoading ? Loader2 : Search}
+                size={15}
+                className={
+                  quickSearchOpen
+                    ? 'text-white shrink-0'
+                    : isLoading
+                    ? 'animate-spin text-sky-400 shrink-0'
+                    : 'text-sky-400 shrink-0'
                 }
-                className="aq-glisse-btn !h-11 shrink-0"
+                reducedMotion="user"
               />
+              <span
+                className={`text-[12.5px] font-medium truncate ${
+                  quickSearchOpen
+                    ? 'text-white'
+                    : query.trim() || locationTitle
+                    ? 'text-white'
+                    : 'text-slate-300'
+                }`}
+              >
+                {quickSearchOpen
+                  ? 'Fermer'
+                  : query.trim() || locationTitle || topBarLayout.searchPlaceholder}
+              </span>
+            </button>
 
+            <div
+              style={{ gap: `${topBarLayout.gapPx}px` }}
+              className="aq-phone-top-actions pointer-events-auto flex items-center shrink-0"
+            >
+              {/* Direct 1-Tap 3D Map Toggle */}
               <Button
                 type="button"
                 variant={viewMode === '3d' ? 'filled' : 'glass'}
@@ -319,30 +382,189 @@ export const PhoneShell: React.FC<Props> = React.memo(
                 size="lg"
                 onClick={() => {
                   setQuickSearchOpen(false);
-                  onOpenBasemapPicker();
+                  setAuthSheetOpen(false);
+                  onChangeViewMode(viewMode === '3d' ? '2d' : '3d');
                 }}
-                aria-haspopup="dialog"
-                aria-expanded={basemapPickerOpen}
-                aria-label="Ouvrir Calques et 3D"
-                data-testid="phone-layers-3d-btn"
+                aria-pressed={viewMode === '3d'}
+                aria-label={viewMode === '3d' ? 'Revenir à la carte 2D' : 'Activer la carte Globe 3D'}
+                data-testid="phone-3d-toggle-btn"
                 icon={
                   <MorphIcon
-                    icon={Layers}
+                    icon={Globe}
                     size={15}
                     className={viewMode === '3d' ? 'text-white' : 'text-sky-400'}
                     reducedMotion="user"
                   />
                 }
-                className="aq-glisse-btn !h-11 shrink-0"
+                className="aq-glisse-btn !h-11 !px-2.5 shrink-0"
               >
-                {viewMode === '3d' ? '3D' : undefined}
+                3D
               </Button>
 
-              {ecoButton}
-              {authButton}
+              {/* Basemaps & Layers Drawer */}
+              <Button
+                type="button"
+                variant="glass"
+                size="lg"
+                onClick={() => {
+                  setQuickSearchOpen(false);
+                  setAuthSheetOpen(false);
+                  onOpenBasemapPicker();
+                }}
+                aria-haspopup="dialog"
+                aria-expanded={basemapPickerOpen}
+                aria-label="Ouvrir Calques et fonds cartographiques"
+                data-testid="phone-layers-3d-btn"
+                icon={
+                  <MorphIcon
+                    icon={Layers}
+                    size={15}
+                    className="text-sky-400"
+                    reducedMotion="user"
+                  />
+                }
+                className="aq-glisse-btn !h-11 shrink-0"
+              />
+
+              {topBarLayout.showEcoInTopBar && ecoButton}
+
+              {/* Dedicated Connection / Account Sheet Trigger */}
+              <Button
+                type="button"
+                variant={user ? 'filled' : 'glass'}
+                tint={user ? '#0f172a' : undefined}
+                size="lg"
+                onClick={() => {
+                  setQuickSearchOpen(false);
+                  onCloseBasemapPicker();
+                  setAuthSheetOpen(true);
+                }}
+                aria-haspopup="dialog"
+                aria-expanded={authSheetOpen}
+                aria-label={
+                  user
+                    ? `Compte connecté : ${user.displayName || user.email || 'Google'}`
+                    : 'Connexion Google et synchronisation'
+                }
+                data-testid="phone-auth-btn"
+                className={`aq-glisse-btn !h-11 shrink-0 ${
+                  topBarLayout.showAuthLabelInTopBar && !user ? '!px-3' : '!px-2.5'
+                }`}
+              >
+                {user ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 rounded-full ring-1 ring-emerald-400/70"
+                      />
+                    ) : (
+                      <span className="w-6 h-6 rounded-full bg-sky-400/25 text-sky-200 flex items-center justify-center text-[10px] font-bold">
+                        {(user.displayName || user.email || 'U')[0].toUpperCase()}
+                      </span>
+                    )}
+                    {topBarLayout.showAuthLabelInTopBar && (
+                      <span className="text-[11px] font-semibold text-emerald-300">Compte</span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MorphIcon
+                      icon={authBusy ? Loader2 : LogIn}
+                      size={15}
+                      className={authBusy ? 'animate-spin text-sky-300' : 'text-sky-400'}
+                      reducedMotion="user"
+                    />
+                    {topBarLayout.showAuthLabelInTopBar && (
+                      <span className="text-[11.5px] font-semibold text-white">Connexion</span>
+                    )}
+                  </span>
+                )}
+              </Button>
             </div>
           </header>
         )}
+
+        {/* Quick 3D Camera & Relief Strip when Globe 3D is active on phone */}
+        {isMapView &&
+          viewMode === '3d' &&
+          !quickSearchOpen &&
+          !basemapPickerOpen &&
+          !authSheetOpen &&
+          !voiceFullscreenActive &&
+          !splashActive && (
+            <div
+              data-testid="phone-3d-controls-strip"
+              role="group"
+              aria-label="Contrôles rapides de la carte 3D"
+              style={{
+                top: gmpQuotaExceeded
+                  ? 'calc(env(safe-area-inset-top, 0px) + 100px)'
+                  : 'calc(env(safe-area-inset-top, 0px) + 62px)',
+                left: 'max(12px, env(safe-area-inset-left, 0px))',
+                right: 'max(12px, env(safe-area-inset-right, 0px))',
+              }}
+              className="fixed z-20 pointer-events-none flex items-center"
+            >
+              <div
+                className={`pointer-events-auto inline-flex items-center max-w-full overflow-x-auto no-scrollbar py-0.5 ${
+                  topBarLayout.isUltraNarrow ? 'gap-1' : 'gap-1.5'
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-pressed={terrain3DEnabled}
+                  onClick={onToggleTerrain3D}
+                  className={`min-h-[38px] rounded-full border backdrop-blur-md font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 phi-transition ${
+                    topBarLayout.isUltraNarrow ? 'px-2.5 text-[10.5px]' : 'px-3 text-[11px]'
+                  } ${
+                    terrain3DEnabled
+                      ? 'bg-emerald-500/85 border-emerald-300/60 text-slate-950'
+                      : 'bg-[#091224]/70 border-white/20 text-slate-100'
+                  }`}
+                >
+                  <MorphIcon icon={Mountain} size={13} reducedMotion="user" />
+                  <span>{topBarLayout.isUltraNarrow ? 'DEM 3D' : 'Relief DEM'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={tilt3DEnabled}
+                  onClick={onToggleTilt3D}
+                  className={`min-h-[38px] rounded-full border backdrop-blur-md font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 phi-transition ${
+                    topBarLayout.isUltraNarrow ? 'px-2.5 text-[10.5px]' : 'px-3 text-[11px]'
+                  } ${
+                    tilt3DEnabled
+                      ? 'bg-sky-500/85 border-sky-300/60 text-slate-950'
+                      : 'bg-[#091224]/70 border-white/20 text-slate-100'
+                  }`}
+                >
+                  <MorphIcon icon={RotateCw} size={13} reducedMotion="user" />
+                  <span>{tilt3DEnabled ? 'Incliné' : 'Zénith'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetNorth}
+                  className={`min-h-[38px] rounded-full border border-white/20 bg-[#091224]/70 backdrop-blur-md font-semibold text-slate-100 inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:bg-white/15 ${
+                    topBarLayout.isUltraNarrow ? 'px-2.5 text-[10.5px]' : 'px-3 text-[11px]'
+                  }`}
+                >
+                  <MorphIcon icon={Compass} size={13} className="text-sky-300" reducedMotion="user" />
+                  <span>Nord</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeViewMode('2d')}
+                  className={`min-h-[38px] rounded-full border border-white/20 bg-[#091224]/70 backdrop-blur-md font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:bg-white/15 ${
+                    topBarLayout.isUltraNarrow ? 'px-2.5 text-[10.5px]' : 'px-3 text-[11px]'
+                  }`}
+                >
+                  <span>2D</span>
+                </button>
+              </div>
+            </div>
+          )}
 
         {isMapView && !voiceFullscreenActive && !splashActive && (
           <PhoneQuickSearchPopover
@@ -388,9 +610,17 @@ export const PhoneShell: React.FC<Props> = React.memo(
               : 'translate-y-0 opacity-100 pointer-events-auto visible'
           }`}
         >
-          {/* Compact Hierarchical Mobile Top App Bar (48px — hidden during fullscreen Live Voice) */}
+          {/* Compact Hierarchical Mobile Top App Bar (48px + safe-area top) */}
           {!voiceFullscreenActive && (
-            <header className="h-[48px] px-2 border-b border-white/[0.08] bg-[#070b15] flex items-center justify-between gap-2 shrink-0">
+            <header
+              style={{
+                paddingTop: 'env(safe-area-inset-top, 0px)',
+                minHeight: 'calc(48px + env(safe-area-inset-top, 0px))',
+                paddingLeft: 'max(8px, env(safe-area-inset-left, 0px))',
+                paddingRight: 'max(8px, env(safe-area-inset-right, 0px))',
+              }}
+              className="border-b border-white/[0.08] bg-[#070b15] flex items-center justify-between gap-2 shrink-0"
+            >
               <div className="flex items-center gap-1 min-w-0 flex-1">
                 <button
                   type="button"
@@ -499,7 +729,9 @@ export const PhoneShell: React.FC<Props> = React.memo(
             onClickCapture={handleNavClickCapture}
             style={
               {
-                bottom: `calc(${navMetrics.barBottomOffsetPx}px + env(safe-area-inset-bottom))`,
+                bottom: `calc(${navMetrics.barBottomOffsetPx}px + env(safe-area-inset-bottom, 0px))`,
+                paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+                paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
                 transformOrigin: '24px 50%',
                 touchAction: isMapView ? 'pan-x' : 'manipulation',
                 '--aq-tab-height': `${navMetrics.tabHeightPx}px`,
@@ -508,7 +740,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
                 '--aq-tab-icon-size': navMetrics.isCompactPhone ? '15px' : '16px',
               } as React.CSSProperties
             }
-            className="fixed inset-x-0 z-40 px-3 overflow-visible pointer-events-none will-change-transform"
+            className="fixed inset-x-0 z-40 overflow-visible pointer-events-none will-change-transform"
           >
             <AnimatePresence mode="popLayout" initial={false}>
               {showCompactPill ? (
@@ -599,6 +831,25 @@ export const PhoneShell: React.FC<Props> = React.memo(
           hasSelectedCoords={Boolean(selectedCoords)}
           onRecenter={onRecenterMap}
           onClose={onCloseBasemapPicker}
+        />
+
+        {/* 6. MOBILE ACCOUNT & CLOUD SYNC DRAWER */}
+        <PhoneAuthSheet
+          open={authSheetOpen}
+          onClose={() => setAuthSheetOpen(false)}
+          user={user}
+          authBusy={authBusy}
+          authError={authError}
+          onSignIn={signInWithGoogle}
+          onSignOut={signOutUser}
+          onClearError={clearAuthError}
+          savedCount={savedAnalyses.length}
+          watchedCount={watchedZones.length}
+          chatCount={chatSessions.length}
+          isEco={isEco}
+          isOffline={isOffline}
+          networkSummary={networkSummary}
+          onToggleEco={onToggleEco || (() => {})}
         />
       </MotionConfig>
     );

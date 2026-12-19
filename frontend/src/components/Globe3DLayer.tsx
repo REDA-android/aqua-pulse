@@ -199,6 +199,11 @@ export const Globe3DLayer: React.FC<Props> = ({
         bearing: 0,
         maxPitch: 75,
         maxTileCacheSize: 24,
+        dragPan: true,
+        dragRotate: true,
+        touchZoomRotate: true,
+        touchPitch: true,
+        pitchWithRotate: true,
         attributionControl: false,
         canvasContextAttributes: {
           antialias: true,
@@ -277,8 +282,39 @@ export const Globe3DLayer: React.FC<Props> = ({
 
     mapRef.current = map;
 
+    const canvas = map.getCanvas();
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      if (mounted) {
+        setWebglError('Le contexte WebGL 3D a été interrompu sur cet appareil.');
+      }
+    };
+    canvas?.addEventListener('webglcontextlost', onContextLost);
+
+    let resizeRaf: number | null = null;
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (!mounted || !mapRef.current) return;
+            if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+            resizeRaf = window.requestAnimationFrame(() => {
+              if (mounted && mapRef.current) {
+                try {
+                  mapRef.current.resize();
+                } catch {
+                  // Ignore resize errors during unmount
+                }
+              }
+            });
+          })
+        : null;
+    ro?.observe(el);
+
     return () => {
       mounted = false;
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+      ro?.disconnect();
+      canvas?.removeEventListener('webglcontextlost', onContextLost);
       if (markerRef.current) {
         markerRef.current.remove();
         markerRef.current = null;

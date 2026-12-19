@@ -2142,6 +2142,10 @@ Map.addLayer(col.first(), {}, '${safeName}');`;
             splashActive={mobileSplashOpen}
             isMapInteracting={phoneMapInteracting}
             onBarModeChange={setPhoneBarMode}
+            isEco={networkProfile.isEco}
+            isOffline={networkProfile.isOffline}
+            networkSummary={networkProfile.summaryLabel}
+            onToggleEco={toggleEcoMode}
           />
         </React.Suspense>
       )}

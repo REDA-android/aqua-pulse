@@ -1213,12 +1213,24 @@ export const MapCanvas: React.FC<Props> = React.memo(({
   // Keep Leaflet tile grid synchronized whenever shell mode, 2D/3D viewMode, or Golden Ratio split changes
   useEffect(() => {
     const map = mapRef.current;
+    const el = containerRef.current;
     if (!map || basemap === 'google' || viewMode === '3d') return;
     const t1 = window.setTimeout(safeInvalidateSize, 50);
     const t2 = window.setTimeout(safeInvalidateSize, 240);
+    let rafId: number | null = null;
+    const ro =
+      el && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            rafId = window.requestAnimationFrame(safeInvalidateSize);
+          })
+        : null;
+    if (el && ro) ro.observe(el);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
     };
   }, [deviceShell, viewportMode, landscapeMapPct, basemap, viewMode, safeInvalidateSize]);
 

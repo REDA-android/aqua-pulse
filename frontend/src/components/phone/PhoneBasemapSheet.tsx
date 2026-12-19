@@ -103,7 +103,13 @@ export const PhoneBasemapSheet: React.FC<Props> = React.memo(
           className="relative z-10 max-h-[82dvh] shadow-[0_-16px_48px_rgba(0,0,0,0.8)] phi-enter-up"
           contentClassName="flex flex-col max-h-[82dvh]"
         >
-          <div className="px-4 pt-2.5 pb-3 border-b border-white/[0.1] shrink-0">
+          <div
+            style={{
+              paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))',
+              paddingRight: 'max(16px, env(safe-area-inset-right, 0px))',
+            }}
+            className="pt-2.5 pb-3 border-b border-white/[0.1] shrink-0"
+          >
             <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-2.5" aria-hidden="true" />
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -130,7 +136,14 @@ export const PhoneBasemapSheet: React.FC<Props> = React.memo(
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto overflow-x-hidden mobile-scroller px-4 py-3 pb-[calc(20px+env(safe-area-inset-bottom))] space-y-4">
+          <div
+            style={{
+              paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))',
+              paddingRight: 'max(16px, env(safe-area-inset-right, 0px))',
+              paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
+            }}
+            className="flex-1 overflow-y-auto overflow-x-hidden mobile-scroller py-3 space-y-4"
+          >
             {/* Section 1: 2D / 3D Globe & Relief Controls */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">

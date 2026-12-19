@@ -155,10 +155,15 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                 scale: PHONE_BAR_SPRING,
                 opacity: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
               }}
-              style={{ transformOrigin: '88% 0%' }}
-              className={`fixed left-3 right-3 z-40 pointer-events-auto will-change-transform ${
-                gmpQuotaExceeded ? 'top-[100px]' : 'top-[64px]'
-              }`}
+              style={{
+                transformOrigin: '16% 0%',
+                top: gmpQuotaExceeded
+                  ? 'calc(env(safe-area-inset-top, 0px) + 102px)'
+                  : 'calc(env(safe-area-inset-top, 0px) + 64px)',
+                left: 'max(12px, env(safe-area-inset-left, 0px))',
+                right: 'max(12px, env(safe-area-inset-right, 0px))',
+              }}
+              className="fixed z-40 pointer-events-auto will-change-transform"
             >
               <LiquidGlassSurface
                 cornerRadius={22}
@@ -252,7 +257,14 @@ export const PhoneQuickSearchPopover: React.FC<Props> = React.memo(
                     )}
                   </form>
 
-                  <div className="max-h-[min(64dvh,420px)] overflow-y-auto overflow-x-hidden mobile-scroller space-y-2.5">
+                  <div
+                    style={{
+                      maxHeight: gmpQuotaExceeded
+                        ? 'min(58dvh, calc(100dvh - 252px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 440px)'
+                        : 'min(58dvh, calc(100dvh - 214px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 440px)',
+                    }}
+                    className="overflow-y-auto overflow-x-hidden mobile-scroller space-y-2.5"
+                  >
                     {/* Instant WGS84 Coordinate Jump */}
                     {parsedCoords && (
                       <button

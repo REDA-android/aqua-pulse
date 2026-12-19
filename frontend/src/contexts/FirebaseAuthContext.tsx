@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  User,
+} from 'firebase/auth';
 import {
   AnalysisResponse,
   ChatMessageItem,
@@ -107,6 +114,11 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   useEffect(() => {
+    getRedirectResult(auth).catch((err: any) => {
+      if (err?.code && err.code !== 'auth/popup-closed-by-user') {
+        setAuthError(err?.message || 'Connexion Google interrompue.');
+      }
+    });
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -179,9 +191,31 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err: any) {
-      if (err?.code !== 'auth/popup-closed-by-user') {
-        setAuthError(err?.message || 'Connexion Google interrompue.');
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
       }
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        const inIframe = typeof window !== 'undefined' && window.self !== window.top;
+        if (!inIframe) {
+          try {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          } catch (redirectErr: any) {
+            setAuthError(redirectErr?.message || 'Connexion Google impossible sur ce navigateur.');
+            return;
+          }
+        }
+        setAuthError(
+          'Fenêtre pop-up bloquée par votre navigateur mobile. Autorisez les pop-ups pour finaliser la connexion Google.'
+        );
+        return;
+      }
+      if (code === 'auth/network-request-failed') {
+        setAuthError('Réseau indisponible. Vérifiez votre connexion Internet avant de vous connecter.');
+        return;
+      }
+      setAuthError(err?.message || 'Connexion Google interrompue.');
     } finally {
       setAuthBusy(false);
     }

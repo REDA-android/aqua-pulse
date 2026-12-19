@@ -5,6 +5,7 @@ export type PhoneBarVisualMode = 'expanded' | 'minimized' | 'retracted';
 export interface PhoneNavMetrics {
   isCompactPhone: boolean;
   isTinyPhone: boolean;
+  isLandscapePhone: boolean;
   tabHeightPx: number;
   tabInsetPx: number;
   barHeightPx: number;
@@ -14,6 +15,15 @@ export interface PhoneNavMetrics {
   overlayBottomPx: number;
   retractedShiftPx: number;
   panDropOffsetPx: number;
+}
+
+export interface PhoneTopBarLayout {
+  isUltraNarrow: boolean;
+  isLandscape: boolean;
+  showEcoInTopBar: boolean;
+  showAuthLabelInTopBar: boolean;
+  searchPlaceholder: string;
+  gapPx: number;
 }
 
 export interface ResolvePhoneBarModeInput {
@@ -30,26 +40,57 @@ export interface ResolvePhoneBarModeInput {
 }
 
 /**
+ * Computes responsive phone top-bar control visibility & labels so Search, 3D Map,
+ * Layers, Eco, and Connection never overflow or clip on any smartphone display (320px..920px).
+ */
+export function computePhoneTopBarLayout(
+  viewportWidth: number,
+  viewportHeight: number
+): PhoneTopBarLayout {
+  const safeW = Math.max(280, Number.isFinite(viewportWidth) ? viewportWidth : 375);
+  const safeH = Math.max(320, Number.isFinite(viewportHeight) ? viewportHeight : 667);
+  const isLandscape = safeW > safeH && safeH < 500;
+  const isUltraNarrow = safeW < 360;
+  const showEcoInTopBar = safeW >= 360;
+  const showAuthLabelInTopBar = safeW >= 412;
+  const searchPlaceholder = isUltraNarrow
+    ? 'Lieu...'
+    : safeW >= 430
+    ? 'Rechercher lieu, GPS...'
+    : 'Rechercher...';
+
+  return {
+    isUltraNarrow,
+    isLandscape,
+    showEcoInTopBar,
+    showAuthLabelInTopBar,
+    searchPlaceholder,
+    gapPx: isUltraNarrow ? 4 : 6,
+  };
+}
+
+/**
  * Computes compact, thumb-friendly phone navigation & overlay geometry
- * calibrated for small viewports (<= 375px wide or <= 680px tall) while
- * maintaining >= 44px touch targets and staying under the 15% sticky height cap.
+ * calibrated for small viewports (<= 375px wide, <= 680px tall, or landscape phones)
+ * while maintaining >= 44px portrait touch targets and staying under the 15% sticky height cap.
  */
 export function computePhoneNavMetrics(
   viewportWidth: number,
   viewportHeight: number
 ): PhoneNavMetrics {
   const safeW = Math.max(280, Number.isFinite(viewportWidth) ? viewportWidth : 375);
-  const safeH = Math.max(480, Number.isFinite(viewportHeight) ? viewportHeight : 667);
+  const safeH = Math.max(320, Number.isFinite(viewportHeight) ? viewportHeight : 667);
 
+  const isLandscapePhone = safeW > safeH && safeH < 500;
   const isTinyPhone = safeW <= 345 || safeH <= 600;
-  const isCompactPhone = safeW <= 375 || safeH <= 680;
+  const isCompactPhone = isLandscapePhone || safeW <= 375 || safeH <= 680;
 
-  const tabHeightPx = 44;
+  const tabHeightPx = isLandscapePhone ? 40 : 44;
   const tabInsetPx = isCompactPhone ? 2 : 3;
   const barHeightPx = tabHeightPx + tabInsetPx * 2;
-  const barBottomOffsetPx = isTinyPhone ? 8 : isCompactPhone ? 10 : 12;
-  const fabSizePx = isCompactPhone ? 44 : 46;
-  const floatingGapPx = isCompactPhone ? 8 : 10;
+  const barBottomOffsetPx = isLandscapePhone ? 6 : isTinyPhone ? 8 : isCompactPhone ? 10 : 12;
+  const fabSizePx = isLandscapePhone ? 42 : isCompactPhone ? 44 : 46;
+  const floatingGapPx = isLandscapePhone ? 6 : isCompactPhone ? 8 : 10;
   const overlayBottomPx = barBottomOffsetPx + barHeightPx + floatingGapPx;
   const retractedShiftPx = barHeightPx + barBottomOffsetPx + 24;
   const panDropOffsetPx = barHeightPx + floatingGapPx - 2;
@@ -57,6 +98,7 @@ export function computePhoneNavMetrics(
   return {
     isCompactPhone,
     isTinyPhone,
+    isLandscapePhone,
     tabHeightPx,
     tabInsetPx,
     barHeightPx,

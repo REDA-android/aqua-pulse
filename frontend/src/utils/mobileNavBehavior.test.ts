@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computePhoneNavMetrics,
+  computePhoneTopBarLayout,
   computeStudioScrollHidden,
   getPhoneBarMotionTarget,
   getPhoneFabMotionTarget,
@@ -24,8 +25,37 @@ test('computePhoneNavMetrics keeps compact phone sticky chrome slim and >= 44px 
 
   const regular = computePhoneNavMetrics(390, 844);
   assert.equal(regular.isCompactPhone, false);
+  assert.equal(regular.isLandscapePhone, false);
   assert.equal(regular.barHeightPx, 50);
   assert.equal(regular.barBottomOffsetPx, 12);
+
+  const landscape = computePhoneNavMetrics(844, 390);
+  assert.equal(landscape.isLandscapePhone, true);
+  assert.equal(landscape.isCompactPhone, true);
+  assert.equal(landscape.barBottomOffsetPx, 6);
+  assert.equal(landscape.tabHeightPx, 40);
+});
+
+test('computePhoneTopBarLayout adapts Search, 3D, Eco, and Connection across phone screens', () => {
+  const se = computePhoneTopBarLayout(320, 568);
+  assert.equal(se.isUltraNarrow, true);
+  assert.equal(se.showEcoInTopBar, false);
+  assert.equal(se.showAuthLabelInTopBar, false);
+  assert.equal(se.searchPlaceholder, 'Lieu...');
+
+  const android = computePhoneTopBarLayout(360, 740);
+  assert.equal(android.isUltraNarrow, false);
+  assert.equal(android.showEcoInTopBar, true);
+  assert.equal(android.showAuthLabelInTopBar, false);
+
+  const proMax = computePhoneTopBarLayout(430, 932);
+  assert.equal(proMax.showEcoInTopBar, true);
+  assert.equal(proMax.showAuthLabelInTopBar, true);
+  assert.equal(proMax.searchPlaceholder, 'Rechercher lieu, GPS...');
+
+  const rotated = computePhoneTopBarLayout(844, 390);
+  assert.equal(rotated.isLandscape, true);
+  assert.equal(rotated.showAuthLabelInTopBar, true);
 });
 
 test('resolvePhoneBarMode collapses to minimized circular mode and retracts only for AOI/fullscreen', () => {
