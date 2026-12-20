@@ -4,10 +4,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TilesRenderer } from '3d-tiles-renderer';
-import type { OsintFeedData } from '../services/api';
+import {
+  fetchRealTerrainPatch,
+  type OsintFeedData,
+  type RealTerrainPatchData,
+} from '../services/api';
 import {
   buildGeodesicArc,
-  buildProceduralTerrainHeightfield,
   cartesianToLatLon,
   computeSolarEphemeris,
   latLonAltToCartesian,
@@ -18,6 +21,16 @@ export interface ThreeTilesStatus {
   message?: string;
 }
 
+export interface TerrainBlockStats {
+  loading: boolean;
+  error?: string;
+  minElevM?: number;
+  maxElevM?: number;
+  meanElevM?: number;
+  spanMeters?: number;
+  zoom?: number;
+}
+
 interface Props {
   mode: 'three-planet' | 'three-terrain-tiles';
   center: { lat: number; lon: number; name?: string };
@@ -26,10 +39,13 @@ interface Props {
   siderealSpin: boolean;
   showClouds?: boolean;
   showOsint?: boolean;
+  terrainZoom?: number;
+  terrainExaggeration?: number;
   tilesetUrl?: string | null;
   exportGlbSeq?: number;
   onSelectLocation?: (lat: number, lon: number) => void;
   onTilesStatus?: (status: ThreeTilesStatus) => void;
+  onTerrainStats?: (stats: TerrainBlockStats) => void;
 }
 
 // Module-scoped reusable math helpers (zero GC inside render loop)
@@ -41,6 +57,47 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _pointer = new THREE.Vector2();
 const _raycaster = new THREE.Raycaster();
 const _sphere = new THREE.Sphere();
+
+const earthImageCache = new Map<'day' | 'night', Promise<HTMLImageElement>>();
+
+function loadCachedEarthImage(layer: 'day' | 'night'): Promise<HTMLImageElement> {
+  const existing = earthImageCache.get(layer);
+  if (existing) return existing;
+  const promise = fetch(`/api/3d/earth-texture?layer=${layer}`)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.blob();
+    })
+    .then(
+      (blob) =>
+        new Promise<HTMLImageElement>((resolve, reject) => {
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.decoding = 'async';
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            resolve(img);
+          };
+          img.onerror = (err) => {
+            URL.revokeObjectURL(url);
+            reject(err);
+          };
+          img.src = url;
+        })
+    )
+    .catch((err) => {
+      earthImageCache.delete(layer);
+      throw err;
+    });
+  earthImageCache.set(layer, promise);
+  return promise;
+}
+
+function computePlanetCameraDist(aspect: number): number {
+  if (aspect >= 1) return 5.75;
+  const halfTanV = Math.tan(THREE.MathUtils.degToRad(20));
+  return Math.min(16.8, 2.55 / (halfTanV * Math.max(0.42, aspect)));
+}
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -57,255 +114,88 @@ function detectSoftwareWebGL(): boolean {
 }
 
 /**
- * Generates zero-404 procedural Earth Albedo, Bump, and Cloud CanvasTextures.
+ * Generates a delicate, wispy procedural cloud alpha texture (value-noise FBM bands)
+ * that complements real NASA Blue Marble imagery without hiding coastlines.
  */
-function createProceduralEarthTextures(maxAniso: number): {
-  albedo: THREE.CanvasTexture;
-  bump: THREE.CanvasTexture;
-  clouds: THREE.CanvasTexture;
-} {
-  const width = 1024;
-  const height = 512;
+function createSubtleCloudTexture(maxAniso: number): THREE.DataTexture {
+  const width = 512;
+  const height = 256;
+  const data = new Uint8Array(width * height * 4);
 
-  const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = width;
-  albedoCanvas.height = height;
-  const aCtx = albedoCanvas.getContext('2d')!;
+  const hash = (ix: number, iy: number): number => {
+    const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  };
 
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = width;
-  bumpCanvas.height = height;
-  const bCtx = bumpCanvas.getContext('2d')!;
+  const smoothNoise = (x: number, y: number): number => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy);
+    const b = hash(ix + 1, iy);
+    const c = hash(ix, iy + 1);
+    const d = hash(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
 
-  const cloudCanvas = document.createElement('canvas');
-  cloudCanvas.width = width;
-  cloudCanvas.height = height;
-  const cCtx = cloudCanvas.getContext('2d')!;
+  for (let y = 0; y < height; y++) {
+    const v = y / height;
+    const latFactor = Math.sin(v * Math.PI); // softer near poles
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      // Seamless longitude wrap using periodic angle projection
+      const ang = u * Math.PI * 2;
+      const sx = Math.cos(ang) * 2.8 + 4.2;
+      const sz = Math.sin(ang) * 2.8 + 4.2;
+      const sy = v * 6.5;
 
-  // Deep ocean bathymetry gradient
-  const oceanGrad = aCtx.createLinearGradient(0, 0, 0, height);
-  oceanGrad.addColorStop(0, '#10243d');
-  oceanGrad.addColorStop(0.14, '#0c2340');
-  oceanGrad.addColorStop(0.5, '#092a4d');
-  oceanGrad.addColorStop(0.86, '#0b223d');
-  oceanGrad.addColorStop(1, '#10243d');
-  aCtx.fillStyle = oceanGrad;
-  aCtx.fillRect(0, 0, width, height);
-
-  bCtx.fillStyle = '#202020';
-  bCtx.fillRect(0, 0, width, height);
-
-  // Subtle graticule bathymetry arcs
-  aCtx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
-  aCtx.lineWidth = 1;
-  for (let lat = -60; lat <= 60; lat += 30) {
-    const y = ((90 - lat) / 180) * height;
-    aCtx.beginPath();
-    aCtx.moveTo(0, y);
-    aCtx.lineTo(width, y);
-    aCtx.stroke();
-  }
-  for (let lon = -150; lon <= 180; lon += 30) {
-    const x = ((lon + 180) / 360) * width;
-    aCtx.beginPath();
-    aCtx.moveTo(x, 0);
-    aCtx.lineTo(x, height);
-    aCtx.stroke();
-  }
-
-  // Stylized macro-continental landmass silhouettes (lon, lat polygons)
-  const continents: Array<{ color: string; stroke: string; pts: Array<[number, number]> }> = [
-    // Africa
-    {
-      color: '#5a6342',
-      stroke: '#8a7a56',
-      pts: [
-        [-17, 15], [-13, 28], [-6, 36], [10, 37], [32, 31], [43, 12],
-        [51, 11], [40, -10], [34, -26], [20, -35], [15, -24], [12, -6], [8, 4], [-8, 5],
-      ],
-    },
-    // Sahara arid belt overlay
-    {
-      color: '#9c8359',
-      stroke: 'transparent',
-      pts: [
-        [-16, 18], [-12, 27], [-2, 33], [12, 33], [31, 29], [36, 19], [20, 15], [0, 15],
-      ],
-    },
-    // Europe
-    {
-      color: '#3f6347',
-      stroke: '#6c8c68',
-      pts: [
-        [-10, 37], [-9, 43], [-1, 44], [-5, 48], [2, 51], [8, 55], [14, 59],
-        [28, 70], [44, 67], [40, 47], [29, 41], [20, 39], [12, 42], [4, 43],
-      ],
-    },
-    // Asia
-    {
-      color: '#4e6749',
-      stroke: '#7e7d5d',
-      pts: [
-        [36, 37], [42, 47], [45, 67], [75, 73], [125, 72], [168, 66], [155, 51],
-        [135, 36], [122, 31], [108, 20], [99, 8], [88, 22], [77, 8], [66, 25], [56, 26], [44, 13], [35, 30],
-      ],
-    },
-    // North America
-    {
-      color: '#46684a',
-      stroke: '#6e8767',
-      pts: [
-        [-165, 64], [-140, 69], [-95, 70], [-65, 60], [-56, 48], [-74, 40],
-        [-81, 25], [-97, 25], [-88, 16], [-105, 19], [-117, 32], [-125, 48], [-145, 60],
-      ],
-    },
-    // Greenland
-    {
-      color: '#cbd5e1',
-      stroke: '#94a3b8',
-      pts: [[-52, 61], [-42, 60], [-20, 71], [-22, 82], [-58, 81], [-55, 70]],
-    },
-    // South America
-    {
-      color: '#366945',
-      stroke: '#5a8056',
-      pts: [
-        [-80, 9], [-62, 10], [-35, -6], [-39, -22], [-54, -34], [-68, -55], [-74, -46], [-71, -18], [-81, -4],
-      ],
-    },
-    // Australia
-    {
-      color: '#8e6645',
-      stroke: '#a87d56',
-      pts: [
-        [114, -22], [129, -14], [142, -11], [153, -27], [148, -38], [136, -35], [115, -34],
-      ],
-    },
-    // Antarctica ice cap
-    {
-      color: '#dbeafe',
-      stroke: '#94a3b8',
-      pts: [
-        [-180, -72], [-120, -73], [-60, -67], [0, -70], [60, -69], [120, -68], [180, -72], [180, -90], [-180, -90],
-      ],
-    },
-  ];
-
-  // Subdivide polygon segments with deterministic coastal fractal perturbation for organic shorelines
-  const buildOrganicCoast = (pts: Array<[number, number]>, seedOffset: number) => {
-    const out: Array<[number, number]> = [];
-    for (let i = 0; i < pts.length; i++) {
-      const [lon1, lat1] = pts[i];
-      const [lon2, lat2] = pts[(i + 1) % pts.length];
-      const steps = 4;
-      for (let s = 0; s < steps; s++) {
-        const t = s / steps;
-        let lon = lon1 + (lon2 - lon1) * t;
-        let lat = lat1 + (lat2 - lat1) * t;
-        if (s > 0 && Math.abs(lat) < 84) {
-          const jitter = Math.sin(i * 13.7 + s * 7.3 + seedOffset) * 1.45;
-          const jitterLat = Math.cos(i * 9.1 + s * 5.9 + seedOffset) * 1.15;
-          lon += jitter;
-          lat += jitterLat;
-        }
-        out.push([lon, lat]);
+      let fbm = 0;
+      let amp = 0.52;
+      let freq = 1.0;
+      for (let o = 0; o < 4; o++) {
+        fbm +=
+          smoothNoise(sx * freq + sy * 0.45 * freq, sz * freq + sy * 1.15 * freq) * amp;
+        freq *= 2.08;
+        amp *= 0.48;
       }
+
+      // ITCZ + mid-latitude cyclone wispy bands
+      const band = 0.78 + 0.22 * Math.sin(v * Math.PI * 4.0);
+      const density = Math.max(0, (fbm * band - 0.56) * 2.35) * (0.35 + 0.65 * latFactor);
+      const alpha = Math.min(255, Math.round(Math.pow(Math.min(1, density), 1.35) * 185));
+
+      const idx = (y * width + x) * 4;
+      data[idx] = 248;
+      data[idx + 1] = 250;
+      data[idx + 2] = 255;
+      data[idx + 3] = alpha;
     }
-    return out;
-  };
-
-  const drawSmoothPoly = (ctx: CanvasRenderingContext2D, pts: Array<[number, number]>) => {
-    ctx.beginPath();
-    const mapped = pts.map(([lon, lat]) => [
-      ((lon + 180) / 360) * width,
-      ((90 - lat) / 180) * height,
-    ]);
-    for (let i = 0; i < mapped.length; i++) {
-      const curr = mapped[i];
-      const next = mapped[(i + 1) % mapped.length];
-      const mx = (curr[0] + next[0]) * 0.5;
-      const my = (curr[1] + next[1]) * 0.5;
-      if (i === 0) ctx.moveTo(mx, my);
-      else ctx.quadraticCurveTo(curr[0], curr[1], mx, my);
-    }
-    ctx.closePath();
-  };
-
-  continents.forEach((c, idx) => {
-    const organic = buildOrganicCoast(c.pts, idx * 17.3);
-
-    // Subtle shallow coastal continental shelf halo in turquoise ocean
-    if (c.stroke !== 'transparent') {
-      drawSmoothPoly(aCtx, organic);
-      aCtx.strokeStyle = 'rgba(14, 165, 233, 0.22)';
-      aCtx.lineWidth = 7;
-      aCtx.lineJoin = 'round';
-      aCtx.stroke();
-    }
-
-    drawSmoothPoly(aCtx, organic);
-    aCtx.fillStyle = c.color;
-    aCtx.fill();
-    if (c.stroke !== 'transparent') {
-      aCtx.strokeStyle = c.stroke;
-      aCtx.lineWidth = 1.6;
-      aCtx.stroke();
-    }
-
-    drawSmoothPoly(bCtx, organic);
-    bCtx.fillStyle = '#b8b8b8';
-    bCtx.fill();
-  });
-
-  // Procedural topographic relief micro-speckles & mountain ridges on land
-  for (let i = 0; i < 620; i++) {
-    const px = ((Math.sin(i * 19.17) * 0.5 + 0.5) * width) | 0;
-    const py = ((Math.cos(i * 37.91) * 0.5 + 0.5) * height) | 0;
-    const rad = 3 + (i % 12);
-    bCtx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(195,195,195,0.08)';
-    bCtx.beginPath();
-    bCtx.arc(px, py, rad, 0, Math.PI * 2);
-    bCtx.fill();
   }
 
-  // Procedural volumetric cloud swirls
-  cCtx.clearRect(0, 0, width, height);
-  for (let i = 0; i < 140; i++) {
-    const cx = ((Math.sin(i * 43.1) * 0.5 + 0.5) * width);
-    const cy = ((Math.cos(i * 21.7) * 0.5 + 0.5) * height);
-    const rx = 26 + (i % 48);
-    const ry = 8 + (i % 16);
-    const grad = cCtx.createRadialGradient(cx, cy, 2, cx, cy, rx);
-    grad.addColorStop(0, 'rgba(241, 245, 249, 0.34)');
-    grad.addColorStop(0.55, 'rgba(226, 232, 240, 0.14)');
-    grad.addColorStop(1, 'rgba(226, 232, 240, 0)');
-    cCtx.save();
-    cCtx.translate(cx, cy);
-    cCtx.rotate(((i % 7) - 3) * 0.14);
-    cCtx.scale(1, ry / rx);
-    cCtx.fillStyle = grad;
-    cCtx.beginPath();
-    cCtx.arc(0, 0, rx, 0, Math.PI * 2);
-    cCtx.fill();
-    cCtx.restore();
-  }
-
-  const albedo = new THREE.CanvasTexture(albedoCanvas);
-  albedo.colorSpace = THREE.SRGBColorSpace;
-  albedo.anisotropy = maxAniso;
-
-  const bump = new THREE.CanvasTexture(bumpCanvas);
-  bump.anisotropy = maxAniso;
-
-  const clouds = new THREE.CanvasTexture(cloudCanvas);
-  clouds.colorSpace = THREE.SRGBColorSpace;
-  clouds.anisotropy = maxAniso;
-
-  return { albedo, bump, clouds };
+  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = Math.min(8, maxAniso);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
- * Builds a composite 3-part satellite model (gold thermal bus + dual solar arrays + sensor dish).
+ * Creates a clean 1x1 fallback placeholder DataTexture until real NASA textures stream in.
+ */
+function createSolidPlaceholderTexture(r: number, g: number, b: number): THREE.DataTexture {
+  const tex = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Builds a composite 4-part orbital satellite (gold foil bus + dual solar arrays + sensor dish).
  */
 function buildCompositeSatellite(colorHex: number): THREE.Group {
   const sat = new THREE.Group();
@@ -317,9 +207,9 @@ function buildCompositeSatellite(colorHex: number): THREE.Group {
   const panelMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     metalness: 0.35,
-    roughness: 0.45,
+    roughness: 0.42,
     emissive: colorHex,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.28,
   });
   const dishMat = new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
@@ -328,11 +218,11 @@ function buildCompositeSatellite(colorHex: number): THREE.Group {
   });
 
   const bus = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.028, 0.036), busMat);
-  const wingLeft = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.006, 0.032), panelMat);
+  const wingLeft = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.005, 0.03), panelMat);
   wingLeft.position.set(-0.068, 0, 0);
-  const wingRight = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.006, 0.032), panelMat);
+  const wingRight = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.005, 0.03), panelMat);
   wingRight.position.set(0.068, 0, 0);
-  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.018, 0.015, 10), dishMat);
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.016, 0.014, 10), dishMat);
   dish.position.set(0, -0.02, 0);
 
   sat.add(bus, wingLeft, wingRight, dish);
@@ -340,36 +230,136 @@ function buildCompositeSatellite(colorHex: number): THREE.Group {
 }
 
 /**
- * Builds a grounded composite 4-part Geological Survey Beacon (plinth, mast, solar panel, dome)
- * with bottom-center pivot at y = 0.
+ * Builds a sleek 3-part coordinate locator pin anchored flush at y = 0.
  */
-function buildSurveyBeacon(): THREE.Group {
-  const beacon = new THREE.Group();
-  beacon.name = 'OrbisSurveyBeacon';
+function buildLocationPin(scale = 1): THREE.Group {
+  const pin = new THREE.Group();
+  pin.name = 'OrbisCoordinatePin';
 
-  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.1 });
-  const mastMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 });
-  const panelMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.55 });
-  const domeMat = new THREE.MeshStandardMaterial({
+  const ringMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.5,
+    roughness: 0.3,
+    metalness: 0.4,
+  });
+  const stemMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+  const headMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     emissive: 0x0ea5e9,
-    emissiveIntensity: 0.55,
-    roughness: 0.2,
+    emissiveIntensity: 0.65,
+    roughness: 0.18,
     metalness: 0.15,
   });
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.14, 12), plinthMat);
-  plinth.position.y = 0.07;
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.72, 10), mastMat);
-  mast.position.y = 0.5;
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.03, 0.24), panelMat);
-  panel.position.set(0.18, 0.62, 0);
-  panel.rotation.z = -0.32;
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), domeMat);
-  dome.position.y = 0.92;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18 * scale, 0.024 * scale, 10, 24), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.02 * scale;
 
-  beacon.add(plinth, mast, panel, dome);
-  return beacon;
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018 * scale, 0.028 * scale, 0.56 * scale, 10),
+    stemMat
+  );
+  stem.position.y = 0.28 * scale;
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.085 * scale, 16, 12), headMat);
+  head.position.y = 0.6 * scale;
+
+  pin.add(ring, stem, head);
+  return pin;
+}
+
+/**
+ * Builds solid geological cross-section skirt walls + flat base underneath a displaced
+ * PlaneGeometry so the 3D DEM relief block looks like a museum-grade GIS cut-out model.
+ */
+function buildTerrainSkirtGeometry(
+  topPlane: THREE.PlaneGeometry,
+  gridSize: number,
+  baseY: number
+): THREE.BufferGeometry {
+  const topPos = topPlane.attributes.position;
+  const positions: number[] = [];
+
+  const pushQuad = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number
+  ) => {
+    // Outward-facing quad from top edge (a -> b) down to baseY
+    positions.push(
+      ax, ay, az,
+      ax, baseY, az,
+      bx, by, bz,
+      bx, by, bz,
+      ax, baseY, az,
+      bx, baseY, bz
+    );
+  };
+
+  // North edge (row = 0, col = 0..gridSize-1)
+  for (let c = 0; c < gridSize - 1; c++) {
+    const i0 = c;
+    const i1 = c + 1;
+    pushQuad(
+      topPos.getX(i1), topPos.getY(i1), topPos.getZ(i1),
+      topPos.getX(i0), topPos.getY(i0), topPos.getZ(i0)
+    );
+  }
+  // South edge (row = gridSize-1)
+  const lastRow = (gridSize - 1) * gridSize;
+  for (let c = 0; c < gridSize - 1; c++) {
+    const i0 = lastRow + c;
+    const i1 = lastRow + c + 1;
+    pushQuad(
+      topPos.getX(i0), topPos.getY(i0), topPos.getZ(i0),
+      topPos.getX(i1), topPos.getY(i1), topPos.getZ(i1)
+    );
+  }
+  // West edge (col = 0)
+  for (let r = 0; r < gridSize - 1; r++) {
+    const i0 = r * gridSize;
+    const i1 = (r + 1) * gridSize;
+    pushQuad(
+      topPos.getX(i0), topPos.getY(i0), topPos.getZ(i0),
+      topPos.getX(i1), topPos.getY(i1), topPos.getZ(i1)
+    );
+  }
+  // East edge (col = gridSize-1)
+  for (let r = 0; r < gridSize - 1; r++) {
+    const i0 = r * gridSize + (gridSize - 1);
+    const i1 = (r + 1) * gridSize + (gridSize - 1);
+    pushQuad(
+      topPos.getX(i1), topPos.getY(i1), topPos.getZ(i1),
+      topPos.getX(i0), topPos.getY(i0), topPos.getZ(i0)
+    );
+  }
+
+  // Bottom cap
+  const xMin = topPos.getX(0);
+  const xMax = topPos.getX(gridSize - 1);
+  const zMin = topPos.getZ(0);
+  const zMax = topPos.getZ(lastRow);
+  positions.push(
+    xMin, baseY, zMin,
+    xMax, baseY, zMin,
+    xMax, baseY, zMax,
+    xMin, baseY, zMin,
+    xMax, baseY, zMax,
+    xMin, baseY, zMax
+  );
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.computeVertexNormals();
+  return geom;
 }
 
 export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
@@ -381,31 +371,38 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
     siderealSpin,
     showClouds = true,
     showOsint = true,
+    terrainZoom = 11,
+    terrainExaggeration = 2.2,
     tilesetUrl = null,
     exportGlbSeq = 0,
     onSelectLocation,
     onTilesStatus,
+    onTerrainStats,
   }) => {
     const mountRef = useRef<HTMLDivElement>(null);
     const onSelectRef = useRef(onSelectLocation);
     const onTilesStatusRef = useRef(onTilesStatus);
+    const onTerrainStatsRef = useRef(onTerrainStats);
     const terrainExportGroupRef = useRef<THREE.Group | null>(null);
     const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
+    const earthMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
     const atmoMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
     const cloudsMeshRef = useRef<THREE.Mesh | null>(null);
+    const osintGroupRef = useRef<THREE.Group | null>(null);
     const requestRenderRef = useRef<(() => void) | null>(null);
     const siderealSpinRef = useRef(siderealSpin);
 
     useEffect(() => {
       onSelectRef.current = onSelectLocation;
       onTilesStatusRef.current = onTilesStatus;
-    }, [onSelectLocation, onTilesStatus]);
+      onTerrainStatsRef.current = onTerrainStats;
+    }, [onSelectLocation, onTilesStatus, onTerrainStats]);
 
     useEffect(() => {
       siderealSpinRef.current = siderealSpin;
     }, [siderealSpin]);
 
-    // Real GLTF/GLB binary export for ProceduralTerrains (#19)
+    // Real binary .GLB export of the real satellite-draped DEM relief block
     useEffect(() => {
       if (!exportGlbSeq || !terrainExportGroupRef.current) return;
       const exporter = new GLTFExporter();
@@ -421,13 +418,11 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
           a.href = url;
           const latTag = center.lat.toFixed(2).replace('-', 'S');
           const lonTag = center.lon.toFixed(2).replace('-', 'W');
-          a.download = `orbis-terrain-${latTag}_${lonTag}.${isBinary ? 'glb' : 'gltf'}`;
+          a.download = `orbis-relief-dem-${latTag}_${lonTag}.${isBinary ? 'glb' : 'gltf'}`;
           a.click();
           setTimeout(() => URL.revokeObjectURL(url), 1500);
         },
-        () => {
-          // Export failed silently
-        },
+        () => {},
         { binary: true }
       );
     }, [exportGlbSeq, center.lat, center.lon]);
@@ -437,7 +432,17 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
       const eph = computeSolarEphemeris(new Date(), solarHour);
       const [sx, sy, sz] = eph.directionVec3;
       if (sunLightRef.current) {
-        sunLightRef.current.position.set(sx * 12, Math.max(mode === 'three-terrain-tiles' ? 4.5 : -12, sy * 12), sz * 12);
+        if (mode === 'three-terrain-tiles') {
+          const dayAngle = ((solarHour - 6) / 12) * Math.PI;
+          const elev = Math.max(0.28, Math.sin(dayAngle));
+          const az = (solarHour / 24) * Math.PI * 2 - Math.PI * 0.5;
+          sunLightRef.current.position.set(Math.cos(az) * 16, elev * 16, Math.sin(az) * 16);
+        } else {
+          sunLightRef.current.position.set(sx * 14, sy * 14, sz * 14);
+        }
+      }
+      if (earthMaterialRef.current) {
+        earthMaterialRef.current.uniforms.uSunDir.value.set(sx, sy, sz).normalize();
       }
       if (atmoMaterialRef.current) {
         atmoMaterialRef.current.uniforms.uSunDir.value.set(sx, sy, sz).normalize();
@@ -469,7 +474,7 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = mode === 'three-planet' ? 1.05 : 1.08;
       renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
       renderer.setSize(width, height);
       renderer.shadowMap.enabled = !isSoftwareGl;
@@ -478,19 +483,23 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
       host.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(mode === 'three-planet' ? 0x030712 : 0x07111f);
+      scene.background = new THREE.Color(mode === 'three-planet' ? 0x02050c : 0x070e1a);
       if (mode === 'three-terrain-tiles') {
-        scene.fog = new THREE.FogExp2(0x07111f, 0.032);
+        scene.fog = new THREE.FogExp2(0x070e1a, 0.018);
       }
 
-      // Mandatory procedural studio environment reflections (RoomEnvironment)
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
-      scene.environment = envTarget.texture;
-      pmrem.dispose();
+      const disposables: Array<{ dispose: () => void }> = [];
+      if (mode === 'three-terrain-tiles' && !isSoftwareGl) {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+        scene.environment = envTarget.texture;
+        scene.environmentIntensity = 0.42;
+        pmrem.dispose();
+        disposables.push(envTarget);
+      }
 
       const camera = new THREE.PerspectiveCamera(
-        mode === 'three-planet' ? 42 : 46,
+        mode === 'three-planet' ? 40 : 42,
         width / height,
         0.05,
         2000
@@ -499,71 +508,84 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.06;
-      controls.minDistance = mode === 'three-planet' ? 3.2 : 3.5;
-      controls.maxDistance = mode === 'three-planet' ? 14 : 60;
+      controls.minDistance = mode === 'three-planet' ? 2.95 : 4.2;
+      controls.maxDistance = mode === 'three-planet' ? 20 : 36;
+      if (mode === 'three-terrain-tiles') {
+        controls.maxPolarAngle = Math.PI * 0.47;
+      }
 
-      // Balanced 3-point warm/cool lighting rig driven by real solar ephemeris
       const eph = computeSolarEphemeris(new Date(), solarHour);
       const [sx, sy, sz] = eph.directionVec3;
-      const sunLight = new THREE.DirectionalLight(0xfff4e0, 2.2);
-      sunLight.position.set(
-        sx * 12,
-        mode === 'three-terrain-tiles' ? Math.max(5.5, sy * 12) : sy * 12,
-        sz * 12
-      );
+      const sunLight = new THREE.DirectionalLight(0xfff5e4, mode === 'three-planet' ? 2.1 : 2.35);
+      if (mode === 'three-terrain-tiles') {
+        sunLight.position.set(11, 13, 9);
+      } else {
+        sunLight.position.set(sx * 14, sy * 14, sz * 14);
+      }
       if (!isSoftwareGl && mode === 'three-terrain-tiles') {
         sunLight.castShadow = true;
-        sunLight.shadow.mapSize.set(1024, 1024);
+        sunLight.shadow.mapSize.set(2048, 2048);
         sunLight.shadow.camera.left = -10;
         sunLight.shadow.camera.right = 10;
         sunLight.shadow.camera.top = 10;
         sunLight.shadow.camera.bottom = -10;
-        sunLight.shadow.bias = -0.0005;
+        sunLight.shadow.bias = -0.0004;
         sunLight.shadow.normalBias = 0.02;
       }
       scene.add(sunLight);
       sunLightRef.current = sunLight;
 
-      const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x0f172a, 0.65);
+      const hemiLight = new THREE.HemisphereLight(
+        mode === 'three-terrain-tiles' ? 0xbae6fd : 0x7dd3fc,
+        0x0f172a,
+        mode === 'three-terrain-tiles' ? 0.72 : 0.45
+      );
       scene.add(hemiLight);
 
-      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
-      rimLight.position.set(-8, -4, -9);
+      const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.35);
+      rimLight.position.set(-10, 4, -10);
       scene.add(rimLight);
 
-      const disposables: Array<{ dispose: () => void }> = [envTarget];
       let earthMesh: THREE.Mesh | null = null;
       let earthRoot: THREE.Group | null = null;
       let cloudsMesh: THREE.Mesh | null = null;
-      let waterMatShader: { uniforms: { uTime: { value: number } } } | null = null;
       let tilesRenderer: TilesRenderer | null = null;
       let tilesFramed = false;
+      let disposed = false;
+
+      // Forward-declared render trigger so async texture/DEM fetches immediately redraw
+      let triggerRedraw = () => {};
+
+      const aspect = width / Math.max(1, height);
 
       if (mode === 'three-planet') {
-        // Aim camera at the active Orbis coordinates on the 3D Earth sphere
-        const [tx, ty, tz] = latLonAltToCartesian(center.lat, center.lon, 6.2, 0);
+        // =========================================================================
+        // MODE 1: PHOTOREALISTIC ORBITAL EARTH (NASA Blue Marble + VIIRS Black Marble)
+        // =========================================================================
+        const planetDist = computePlanetCameraDist(aspect);
+        const [tx, ty, tz] = latLonAltToCartesian(center.lat, center.lon, planetDist, 0);
         camera.position.set(tx, ty, tz);
         controls.target.set(0, 0, 0);
         controls.update();
 
-        // Instanced starfield (550 stars)
-        const starCount = 550;
-        const starGeo = new THREE.IcosahedronGeometry(0.045, 0);
+        // Crisp instanced starfield (700 stars with realistic spectral tints)
+        const starCount = 700;
+        const starGeo = new THREE.IcosahedronGeometry(0.036, 0);
         const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
         const starInst = new THREE.InstancedMesh(starGeo, starMat, starCount);
         const starColor = new THREE.Color();
         for (let i = 0; i < starCount; i++) {
-          const u = ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
-          const v = ((Math.sin(i * 78.233) * 19341.123) % 1 + 1) % 1;
+          const u = (((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1;
+          const v = (((Math.sin(i * 78.233) * 19341.123) % 1) + 1) % 1;
           const theta = u * Math.PI * 2;
           const phi = Math.acos(2 * v - 1);
-          const dist = 38 + (i % 20);
+          const dist = 42 + (i % 24);
           _vecA.set(
             dist * Math.sin(phi) * Math.cos(theta),
             dist * Math.cos(phi),
             dist * Math.sin(phi) * Math.sin(theta)
           );
-          const sc = 0.65 + (i % 5) * 0.22;
+          const sc = 0.45 + (i % 5) * 0.2;
           _mat4.makeTranslation(_vecA.x, _vecA.y, _vecA.z);
           _mat4.scale(_vecB.set(sc, sc, sc));
           starInst.setMatrixAt(i, _mat4);
@@ -580,31 +602,141 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         scene.add(earthRoot);
 
         const maxAniso = renderer.capabilities.getMaxAnisotropy();
-        const { albedo, bump, clouds } = createProceduralEarthTextures(maxAniso);
-        disposables.push(albedo, bump, clouds);
+        const dayPlaceholder = createSolidPlaceholderTexture(14, 34, 62);
+        const nightPlaceholder = createSolidPlaceholderTexture(0, 0, 0);
+        disposables.push(dayPlaceholder, nightPlaceholder);
 
         const EARTH_R = 2.15;
-        const earthGeo = new THREE.SphereGeometry(EARTH_R, 64, 48);
-        const earthMat = new THREE.MeshStandardMaterial({
-          map: albedo,
-          bumpMap: bump,
-          bumpScale: 0.045,
-          roughness: 0.68,
-          metalness: 0.08,
+        const earthGeo = new THREE.SphereGeometry(EARTH_R, 96, 64);
+
+        // Photorealistic Day/Night Earth ShaderMaterial blending NASA Blue Marble + VIIRS Black Marble
+        const earthMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uDayMap: { value: dayPlaceholder },
+            uNightMap: { value: nightPlaceholder },
+            uSunDir: { value: new THREE.Vector3(sx, sy, sz).normalize() },
+            uHasDay: { value: 0.0 },
+            uHasNight: { value: 0.0 },
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            varying vec3 vWorldNormal;
+            varying vec3 vWorldPos;
+            void main() {
+              vUv = uv;
+              vec4 worldPos = modelMatrix * vec4(position, 1.0);
+              vWorldPos = worldPos.xyz;
+              vWorldNormal = normalize(mat3(modelMatrix) * normal);
+              gl_Position = projectionMatrix * viewMatrix * worldPos;
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uDayMap;
+            uniform sampler2D uNightMap;
+            uniform vec3 uSunDir;
+            uniform float uHasDay;
+            uniform float uHasNight;
+            varying vec2 vUv;
+            varying vec3 vWorldNormal;
+            varying vec3 vWorldPos;
+
+            void main() {
+              vec3 N = normalize(vWorldNormal);
+              vec3 L = normalize(uSunDir);
+              vec3 V = normalize(cameraPosition - vWorldPos);
+
+              vec3 dayRaw = texture2D(uDayMap, vUv).rgb;
+              vec3 nightRaw = texture2D(uNightMap, vUv).rgb;
+
+              // Vibrant sunlit NASA Blue Marble photography
+              vec3 dayAlbedo = mix(vec3(0.05, 0.13, 0.25), pow(dayRaw, vec3(0.9)) * 1.24, uHasDay);
+
+              // Ocean specular sun glint on water only (blue channel > red/green)
+              float oceanMask = smoothstep(0.02, 0.14, dayRaw.b - max(dayRaw.r, dayRaw.g)) * uHasDay;
+
+              float sunDot = dot(N, L);
+              float dayFactor = smoothstep(-0.14, 0.22, sunDot);
+              float diffuse = max(sunDot, 0.0);
+              float litIntensity = 0.28 + 0.96 * pow(diffuse, 0.72);
+
+              vec3 H = normalize(L + V);
+              float spec = pow(max(dot(N, H), 0.0), 38.0) * oceanMask * dayFactor * 0.48;
+
+              vec3 dayColor = dayAlbedo * litIntensity + vec3(0.95, 0.98, 1.0) * spec;
+
+              // Warm atmospheric twilight along the solar terminator
+              float twilight = exp(-pow((sunDot + 0.02) * 8.0, 2.0));
+              vec3 twilightTint = vec3(0.92, 0.42, 0.14) * twilight * 0.24;
+
+              // Night hemisphere: deep moonlit Earth + glowing golden NASA VIIRS Black Marble city lights
+              float cityLum = max(nightRaw.r, max(nightRaw.g, nightRaw.b));
+              vec3 cityLights = pow(nightRaw, vec3(0.76)) * vec3(1.55, 1.15, 0.72) * smoothstep(0.05, 0.28, cityLum) * 2.25 * uHasNight;
+              vec3 nightBase = dayAlbedo * vec3(0.08, 0.115, 0.19);
+              vec3 nightColor = nightBase + cityLights;
+
+              vec3 surface = mix(nightColor, dayColor, dayFactor) + twilightTint;
+
+              // Crisp Rayleigh blue atmospheric limb scattering at grazing angles
+              float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+              vec3 atmoRim = mix(vec3(0.14, 0.36, 0.72), vec3(0.34, 0.76, 1.0), dayFactor);
+              surface += atmoRim * fresnel * (0.28 + 0.55 * dayFactor);
+
+              gl_FragColor = vec4(surface, 1.0);
+            }
+          `,
         });
         earthMesh = new THREE.Mesh(earthGeo, earthMat);
         earthMesh.name = 'OrbisEarthGlobe';
         earthRoot.add(earthMesh);
+        earthMaterialRef.current = earthMat;
         disposables.push(earthGeo, earthMat);
 
-        // Volumetric Cloud Shell
-        const cloudGeo = new THREE.SphereGeometry(EARTH_R * 1.018, 48, 36);
+        // Stream & cache real NASA GIBS Blue Marble & VIIRS Black Marble from same-origin server endpoint
+        loadCachedEarthImage('day')
+          .then((img) => {
+            if (disposed) return;
+            const tex = new THREE.Texture(img);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = Math.min(8, maxAniso);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            tex.needsUpdate = true;
+            earthMat.uniforms.uDayMap.value = tex;
+            earthMat.uniforms.uHasDay.value = 1.0;
+            earthMat.uniformsNeedUpdate = true;
+            disposables.push(tex);
+            triggerRedraw();
+          })
+          .catch(() => {});
+
+        loadCachedEarthImage('night')
+          .then((img) => {
+            if (disposed) return;
+            const tex = new THREE.Texture(img);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = Math.min(8, maxAniso);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            tex.needsUpdate = true;
+            earthMat.uniforms.uNightMap.value = tex;
+            earthMat.uniforms.uHasNight.value = 1.0;
+            earthMat.uniformsNeedUpdate = true;
+            disposables.push(tex);
+            triggerRedraw();
+          })
+          .catch(() => {});
+
+        // Subtle wispy atmospheric cloud shell (lightweight, never hides real coastlines)
+        const cloudTex = createSubtleCloudTexture(maxAniso);
+        disposables.push(cloudTex);
+        const cloudGeo = new THREE.SphereGeometry(EARTH_R * 1.012, 64, 48);
         const cloudMat = new THREE.MeshStandardMaterial({
-          map: clouds,
+          map: cloudTex,
           transparent: true,
-          opacity: 0.82,
+          opacity: 0.36,
           depthWrite: false,
-          roughness: 0.9,
+          roughness: 0.95,
+          metalness: 0.0,
         });
         cloudsMesh = new THREE.Mesh(cloudGeo, cloudMat);
         cloudsMesh.visible = showClouds;
@@ -613,12 +745,12 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         cloudsMeshRef.current = cloudsMesh;
         disposables.push(cloudGeo, cloudMat);
 
-        // Navara-style Fresnel Atmospheric Scattering Shader Halo
-        const atmoGeo = new THREE.SphereGeometry(EARTH_R * 1.085, 48, 36);
+        // Refined thin Rayleigh outer atmosphere halo
+        const atmoGeo = new THREE.SphereGeometry(EARTH_R * 1.045, 64, 48);
         const atmoMat = new THREE.ShaderMaterial({
           uniforms: {
             uSunDir: { value: new THREE.Vector3(sx, sy, sz).normalize() },
-            uDayColor: { value: new THREE.Color(0x38bdf8) },
+            uDayColor: { value: new THREE.Color(0x4ea8ff) },
             uTwilightColor: { value: new THREE.Color(0xf59e0b) },
           },
           vertexShader: `
@@ -639,12 +771,12 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
             varying vec3 vPosWorld;
             void main() {
               vec3 viewDir = normalize(cameraPosition - vPosWorld);
-              float rim = pow(clamp(0.68 - dot(vNormalWorld, viewDir), 0.0, 1.0), 2.8);
+              float rim = pow(clamp(0.56 - dot(vNormalWorld, viewDir), 0.0, 1.0), 3.6);
               float sunAmt = dot(vNormalWorld, normalize(uSunDir));
-              float dayFactor = smoothstep(-0.25, 0.45, sunAmt);
-              float twilight = exp(-pow((sunAmt + 0.04) * 5.0, 2.0));
-              vec3 col = mix(uDayColor * 0.22, uDayColor, dayFactor) + uTwilightColor * twilight * 0.55;
-              gl_FragColor = vec4(col, rim * (0.35 + 0.65 * dayFactor));
+              float dayFactor = smoothstep(-0.22, 0.42, sunAmt);
+              float twilight = exp(-pow((sunAmt + 0.04) * 5.5, 2.0));
+              vec3 col = mix(uDayColor * 0.16, uDayColor, dayFactor) + uTwilightColor * twilight * 0.4;
+              gl_FragColor = vec4(col, rim * (0.22 + 0.58 * dayFactor));
             }
           `,
           transparent: true,
@@ -658,216 +790,37 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         atmoMaterialRef.current = atmoMat;
         disposables.push(atmoGeo, atmoMat);
 
-        // Active Orbis target beacon pin on sphere
-        const [bx, by, bz] = latLonAltToCartesian(center.lat, center.lon, EARTH_R, 0.02);
-        const beacon = buildSurveyBeacon();
-        beacon.scale.setScalar(0.16);
-        beacon.position.set(bx, by, bz);
+        // Sleek coordinate pin at active site
+        const [bx, by, bz] = latLonAltToCartesian(center.lat, center.lon, EARTH_R, 0.008);
+        const pin = buildLocationPin(0.24);
+        pin.position.set(bx, by, bz);
         _vecA.set(bx, by, bz).normalize();
         _quat.setFromUnitVectors(_up, _vecA);
-        beacon.quaternion.copy(_quat);
-        earthRoot.add(beacon);
+        pin.quaternion.copy(_quat);
+        earthRoot.add(pin);
 
-        // Live GodsEye / Globe.gl 3D orbital satellites + USGS seismic pillars + Turf.js geodesic arcs
-        if (showOsint && osintFeed) {
-          // 1. Satellites + orbital tracks
-          for (const sat of osintFeed.satellites.slice(0, 8)) {
-            const altNorm = 0.16 + Math.min(0.42, (sat.altitudeKm / 1200) * 0.25);
-            const [px, py, pz] = latLonAltToCartesian(sat.lat, sat.lon, EARTH_R, altNorm);
-            const satModel = buildCompositeSatellite(
-              sat.category === 'station' ? 0xf59e0b : sat.category === 'weather' ? 0x34d399 : 0x38bdf8
-            );
-            satModel.position.set(px, py, pz);
-            satModel.lookAt(0, 0, 0);
-            earthRoot.add(satModel);
-
-            if (sat.orbitTrack.length >= 2) {
-              const pts = sat.orbitTrack.map(([oLon, oLat]) => {
-                const [ox, oy, oz] = latLonAltToCartesian(oLat, oLon, EARTH_R, altNorm);
-                return new THREE.Vector3(ox, oy, oz);
-              });
-              const trackGeo = new THREE.BufferGeometry().setFromPoints(pts);
-              const trackMat = new THREE.LineBasicMaterial({
-                color: sat.category === 'station' ? 0xf59e0b : 0x38bdf8,
-                transparent: true,
-                opacity: 0.45,
-              });
-              earthRoot.add(new THREE.Line(trackGeo, trackMat));
-              disposables.push(trackGeo, trackMat);
-            }
-          }
-
-          // 2. Top live USGS earthquakes as elevated 3D columns + Turf.js great-circle geodesic arcs
-          const topQuakes = [...osintFeed.quakes]
-            .sort((a, b) => b.magnitude - a.magnitude)
-            .slice(0, 14);
-
-          const pillarMat = new THREE.MeshStandardMaterial({
-            color: 0xfb7185,
-            emissive: 0xe11d48,
-            emissiveIntensity: 0.45,
-            roughness: 0.35,
-          });
-          disposables.push(pillarMat);
-
-          for (const q of topQuakes) {
-            const h = 0.05 + Math.max(0, q.magnitude - 2) * 0.055;
-            const pGeo = new THREE.CylinderGeometry(0.012, 0.018, h, 8);
-            const pillar = new THREE.Mesh(pGeo, pillarMat);
-            const [qx, qy, qz] = latLonAltToCartesian(q.lat, q.lon, EARTH_R, h * 0.5);
-            pillar.position.set(qx, qy, qz);
-            _vecA.set(qx, qy, qz).normalize();
-            pillar.quaternion.setFromUnitVectors(_up, _vecA);
-            earthRoot.add(pillar);
-            disposables.push(pGeo);
-          }
-
-          // Turf.js Great-Circle Geodesic Arcs from active Orbis site to top 5 global seismic sites
-          for (const q of topQuakes.slice(0, 5)) {
-            const { coords } = buildGeodesicArc(center, { lat: q.lat, lon: q.lon }, 28);
-            if (coords.length < 3) continue;
-            const arcPts = coords.map(([aLon, aLat], idx) => {
-              const t = idx / (coords.length - 1);
-              const lift = Math.sin(t * Math.PI) * 0.32;
-              const [ax, ay, az] = latLonAltToCartesian(aLat, aLon, EARTH_R, 0.015 + lift);
-              return new THREE.Vector3(ax, ay, az);
-            });
-            const arcGeo = new THREE.BufferGeometry().setFromPoints(arcPts);
-            const arcMat = new THREE.LineBasicMaterial({
-              color: 0x38bdf8,
-              transparent: true,
-              opacity: 0.6,
-            });
-            earthRoot.add(new THREE.Line(arcGeo, arcMat));
-            disposables.push(arcGeo, arcMat);
-          }
-        }
+        // Dedicated OSINT group updated independently without rebuilding Earth scene
+        const osintGroup = new THREE.Group();
+        osintGroup.name = 'OrbisOsintGroup';
+        earthRoot.add(osintGroup);
+        osintGroupRef.current = osintGroup;
       } else {
-        // MODE 2: ProceduralTerrains (.GLB export) + 3DCityDB urban blocks + NASA 3DTilesRendererJS
-        camera.position.set(7.8, 6.2, 8.8);
-        controls.target.set(0, 0.4, 0);
+        // =========================================================================
+        // MODE 2: REAL SATELLITE-DRAPED AWS TERRARIUM DEM TOPOGRAPHIC BLOCK + NASA 3D TILES
+        // =========================================================================
+        const camScale = aspect < 1 ? 1.55 : 1.0;
+        camera.position.set(10.8 * camScale, 8.2 * camScale, 11.4 * camScale);
+        controls.target.set(0, 0.65, 0);
         controls.update();
 
         const terrainGroup = new THREE.Group();
-        terrainGroup.name = 'OrbisProceduralTerrain';
+        terrainGroup.name = 'OrbisRealDemTerrainBlock';
         scene.add(terrainGroup);
         terrainExportGroupRef.current = terrainGroup;
 
-        const field = buildProceduralTerrainHeightfield(center.lat, center.lon, 72, 2.5);
-        const span = 14;
-        const planeGeo = new THREE.PlaneGeometry(span, span, field.gridSize - 1, field.gridSize - 1);
-        planeGeo.rotateX(-Math.PI / 2);
-
-        const pos = planeGeo.attributes.position;
-        const colors = new Float32Array(pos.count * 3);
-        const col = new THREE.Color();
-        const range = Math.max(0.01, field.maxHeight - field.minHeight);
-
-        for (let i = 0; i < pos.count; i++) {
-          const h = field.heights[i] ?? 0;
-          pos.setY(i, h);
-          const norm = (h - field.minHeight) / range;
-          if (norm < 0.28) {
-            col.setHex(0x1f3a52); // submerged basin
-          } else if (norm < 0.46) {
-            col.setHex(0x3a5f46); // alluvial vegetation
-          } else if (norm < 0.68) {
-            col.setHex(0x7c6a51); // sedimentary rock strata
-          } else if (norm < 0.86) {
-            col.setHex(0x64748b); // alpine granite
-          } else {
-            col.setHex(0xdbeafe); // crest snow
-          }
-          colors[i * 3] = col.r;
-          colors[i * 3 + 1] = col.g;
-          colors[i * 3 + 2] = col.b;
-        }
-        planeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        planeGeo.computeVertexNormals();
-
-        const terrainMat = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.86,
-          metalness: 0.05,
-        });
-        const terrainMesh = new THREE.Mesh(planeGeo, terrainMat);
-        terrainMesh.receiveShadow = true;
-        terrainMesh.castShadow = !isSoftwareGl;
-        terrainGroup.add(terrainMesh);
-        disposables.push(planeGeo, terrainMat);
-
-        // Realistic water plane extended with onBeforeCompile subtle wave ripples
-        const waterGeo = new THREE.PlaneGeometry(span * 0.995, span * 0.995, 36, 36);
-        waterGeo.rotateX(-Math.PI / 2);
-        const waterMat = new THREE.MeshPhysicalMaterial({
-          color: 0x0ea5e9,
-          roughness: 0.16,
-          metalness: 0.14,
-          transparent: true,
-          opacity: 0.72,
-          clearcoat: 0.85,
-        });
-        waterMat.onBeforeCompile = (shader) => {
-          shader.uniforms.uTime = { value: 0 };
-          waterMatShader = shader as unknown as { uniforms: { uTime: { value: number } } };
-          shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader;
-          shader.vertexShader = shader.vertexShader.replace(
-            '#include <begin_vertex>',
-            `#include <begin_vertex>
-             transformed.y += sin(position.x * 1.8 + uTime * 1.4) * 0.025 + cos(position.z * 2.1 - uTime * 1.1) * 0.02;`
-          );
-        };
-        const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-        waterMesh.position.y = field.waterLevel;
-        terrainGroup.add(waterMesh);
-        disposables.push(waterGeo, waterMat);
-
-        // Grounded composite Geological Survey Beacon at center
-        const midIdx = Math.floor(field.gridSize / 2) * field.gridSize + Math.floor(field.gridSize / 2);
-        const centerGroundY = Math.max(field.waterLevel + 0.04, field.heights[midIdx] ?? 0);
-        const beacon = buildSurveyBeacon();
-        beacon.position.set(0, centerGroundY, 0);
-        terrainGroup.add(beacon);
-
-        // Grounded 3DCityDB / UD-Viz semantic architectural cluster on flat terrain bench (when no external tileset)
-        if (!tilesetUrl) {
-          const buildingCount = 26;
-          const bGeo = new THREE.BoxGeometry(1, 1, 1);
-          const bMat = new THREE.MeshStandardMaterial({
-            color: 0x94a3b8,
-            roughness: 0.35,
-            metalness: 0.48,
-          });
-          const cityInst = new THREE.InstancedMesh(bGeo, bMat, buildingCount);
-          const bColor = new THREE.Color();
-          let placed = 0;
-          for (let i = 0; i < 64 && placed < buildingCount; i++) {
-            const gx = 16 + ((i * 7) % (field.gridSize - 32));
-            const gz = 16 + ((i * 11) % (field.gridSize - 32));
-            const gh = field.heights[gz * field.gridSize + gx] ?? 0;
-            if (gh <= field.waterLevel + 0.08) continue;
-            const wx = (gx / (field.gridSize - 1) - 0.5) * span;
-            const wz = (gz / (field.gridSize - 1) - 0.5) * span;
-            if (Math.hypot(wx, wz) < 1.1) continue;
-            const bw = 0.22 + (placed % 4) * 0.07;
-            const bh = 0.24 + ((placed * 3) % 7) * 0.11;
-            const bd = 0.22 + ((placed * 5) % 4) * 0.06;
-            _mat4.makeTranslation(wx, gh + bh * 0.5 - 0.04, wz);
-            _mat4.scale(_vecB.set(bw, bh, bd));
-            cityInst.setMatrixAt(placed, _mat4);
-            bColor.setHex(placed % 3 === 0 ? 0x38bdf8 : placed % 2 === 0 ? 0x94a3b8 : 0x64748b);
-            cityInst.setColorAt(placed, bColor);
-            placed++;
-          }
-          cityInst.count = placed;
-          cityInst.instanceMatrix.needsUpdate = true;
-          if (cityInst.instanceColor) cityInst.instanceColor.needsUpdate = true;
-          cityInst.computeBoundingSphere();
-          terrainGroup.add(cityInst);
-          disposables.push(bGeo, bMat);
-          onTilesStatusRef.current?.({ state: 'idle' });
-        } else {
-          // Real NASA AMMOS 3DTilesRendererJS (#13) loading user-supplied OGC 3D Tiles tileset.json!
+        if (tilesetUrl) {
+          // Real NASA AMMOS 3DTilesRendererJS loading user-supplied OGC 3D Tiles tileset.json
+          onTerrainStatsRef.current?.({ loading: false });
           onTilesStatusRef.current?.({ state: 'loading', message: 'Chargement OGC 3D Tiles...' });
           try {
             const tiles = new TilesRenderer(tilesetUrl);
@@ -886,6 +839,7 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
                   state: 'loaded',
                   message: 'OGC 3D Tiles actif (NASA 3DTilesRendererJS)',
                 });
+                triggerRedraw();
               }
             });
             tiles.addEventListener('load-error', () => {
@@ -902,10 +856,116 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
               message: err instanceof Error ? err.message : 'Erreur 3DTilesRendererJS',
             });
           }
+        } else {
+          onTilesStatusRef.current?.({ state: 'idle' });
+          onTerrainStatsRef.current?.({ loading: true });
+
+          const buildRealTerrainBlock = (patch: RealTerrainPatchData) => {
+            if (disposed) return;
+
+            const spanWorld = 14.0;
+            const g = patch.gridSize;
+            const planeGeo = new THREE.PlaneGeometry(spanWorld, spanWorld, g - 1, g - 1);
+            planeGeo.rotateX(-Math.PI / 2);
+
+            const elevSpanM = Math.max(1, patch.maxElevM - patch.minElevM);
+            // Physical vertical scale in scene units with controlled exaggeration capped so peaks never clip
+            const physicalMetersPerUnit = Math.max(100, patch.spanMeters / spanWorld);
+            const rawPeakUnits = (elevSpanM / physicalMetersPerUnit) * terrainExaggeration;
+            const targetPeakUnits = Math.max(0.28, Math.min(3.8, rawPeakUnits));
+            const heightFactor = targetPeakUnits / elevSpanM;
+
+            const pos = planeGeo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+              const elevM = patch.elevationsM[i] ?? patch.minElevM;
+              const y = (elevM - patch.minElevM) * heightFactor;
+              pos.setY(i, y);
+            }
+            planeGeo.computeVertexNormals();
+
+            const maxAniso = renderer.capabilities.getMaxAnisotropy();
+            const texLoader = new THREE.TextureLoader();
+            const satTex = texLoader.load(patch.imageryDataUrl, () => {
+              if (!disposed) triggerRedraw();
+            });
+            satTex.colorSpace = THREE.SRGBColorSpace;
+            satTex.anisotropy = Math.min(8, maxAniso);
+            satTex.wrapS = THREE.ClampToEdgeWrapping;
+            satTex.wrapT = THREE.ClampToEdgeWrapping;
+
+            const terrainMat = new THREE.MeshStandardMaterial({
+              map: satTex,
+              color: 0xffffff,
+              roughness: 0.88,
+              metalness: 0.02,
+            });
+            const terrainMesh = new THREE.Mesh(planeGeo, terrainMat);
+            terrainMesh.receiveShadow = true;
+            terrainMesh.castShadow = !isSoftwareGl;
+            terrainGroup.add(terrainMesh);
+            disposables.push(planeGeo, satTex, terrainMat);
+
+            // Solid dark geological cross-section skirt walls
+            const baseY = -0.88;
+            const skirtGeo = buildTerrainSkirtGeometry(planeGeo, g, baseY);
+            const skirtMat = new THREE.MeshStandardMaterial({
+              color: 0x162032,
+              roughness: 0.84,
+              metalness: 0.14,
+            });
+            const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+            skirtMesh.receiveShadow = true;
+            terrainGroup.add(skirtMesh);
+            disposables.push(skirtGeo, skirtMat);
+
+            // Subtle slate framing line around the bottom pedestal
+            const rimGeo = new THREE.BoxGeometry(spanWorld + 0.08, 0.08, spanWorld + 0.08);
+            const rimMat = new THREE.MeshStandardMaterial({
+              color: 0x1e293b,
+              roughness: 0.65,
+              metalness: 0.35,
+            });
+            const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+            rimMesh.position.y = baseY - 0.02;
+            terrainGroup.add(rimMesh);
+            disposables.push(rimGeo, rimMat);
+
+            // Single sleek coordinate locator pin anchored flush at exact center elevation
+            const midIdx = Math.floor(g / 2) * g + Math.floor(g / 2);
+            const centerElevM = patch.elevationsM[midIdx] ?? patch.meanElevM;
+            const centerY = (centerElevM - patch.minElevM) * heightFactor;
+            const pin = buildLocationPin(0.85);
+            pin.position.set(0, centerY, 0);
+            terrainGroup.add(pin);
+
+            // Frame camera cleanly onto the relief peak height
+            controls.target.set(0, targetPeakUnits * 0.35, 0);
+            controls.update();
+
+            onTerrainStatsRef.current?.({
+              loading: false,
+              minElevM: Math.round(patch.minElevM),
+              maxElevM: Math.round(patch.maxElevM),
+              meanElevM: Math.round(patch.meanElevM),
+              spanMeters: patch.spanMeters,
+              zoom: patch.zoom,
+            });
+            triggerRedraw();
+          };
+
+          fetchRealTerrainPatch(center.lat, center.lon, terrainZoom)
+            .then(buildRealTerrainBlock)
+            .catch((err) => {
+              if (disposed) return;
+              onTerrainStatsRef.current?.({
+                loading: false,
+                error: err instanceof Error ? err.message : 'Relief DEM indisponible',
+              });
+            });
         }
       }
 
-      // Click raycast on Earth sphere to pick coordinates directly on the 3D Three.js globe
+      // Click raycast on Earth sphere to pick coordinates directly on the 3D orbital globe
       let pointerDownX = 0;
       let pointerDownY = 0;
       const handlePointerDown = (e: PointerEvent) => {
@@ -929,34 +989,35 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
       renderer.domElement.addEventListener('pointerdown', handlePointerDown);
       renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
-      // Software-WebGL-safe render loop (fenceSync + 80ms pause on SwiftShader, rAF on GPU)
-      let disposed = false;
-      let frameId = 0;
+      // Software-WebGL-safe render loop (bounded fenceSync + 80ms pause on SwiftShader, rAF on GPU)
+      let rafId = 0;
+      let timerId = 0;
       const startTimeMs = performance.now();
       let lastFrameMs = startTimeMs;
 
       const afterDraw = (cb: () => void) => {
         const gl = renderer.getContext() as WebGL2RenderingContext | null;
         if (!gl || typeof gl.fenceSync !== 'function') {
-          frameId = window.setTimeout(cb, 80);
+          timerId = window.setTimeout(cb, 80);
           return;
         }
         const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
         gl.flush();
+        const started = performance.now();
         const poll = () => {
           if (disposed) {
             if (sync) gl.deleteSync(sync);
             return;
           }
           const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-          if (state === gl.UNSIGNALED) {
-            frameId = window.setTimeout(poll, 5);
+          if (state === gl.UNSIGNALED && performance.now() - started < 180) {
+            timerId = window.setTimeout(poll, 10);
           } else {
             if (sync) gl.deleteSync(sync);
-            frameId = window.setTimeout(cb, 80);
+            timerId = window.setTimeout(cb, 65);
           }
         };
-        frameId = window.setTimeout(poll, 5);
+        timerId = window.setTimeout(poll, 10);
       };
 
       const renderFrame = () => {
@@ -964,16 +1025,12 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         const nowMs = performance.now();
         const dt = Math.min(0.1, (nowMs - lastFrameMs) / 1000);
         lastFrameMs = nowMs;
-        const elapsed = (nowMs - startTimeMs) / 1000;
 
         if (!isSoftwareGl && earthRoot && siderealSpinRef.current) {
-          earthRoot.rotation.y += dt * 0.045;
+          earthRoot.rotation.y += dt * 0.04;
         }
         if (!isSoftwareGl && cloudsMesh && cloudsMesh.visible) {
-          cloudsMesh.rotation.y += dt * 0.015;
-        }
-        if (waterMatShader) {
-          waterMatShader.uniforms.uTime.value = elapsed;
+          cloudsMesh.rotation.y += dt * 0.012;
         }
         if (tilesRenderer) {
           camera.updateMatrixWorld();
@@ -987,12 +1044,11 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         if (disposed) return;
         renderFrame();
         if (isSoftwareGl) {
-          // On software WebGL, only continuously loop if 3D tiles are actively streaming; otherwise on-demand!
           if (tilesRenderer) {
             afterDraw(tick);
           }
         } else {
-          frameId = requestAnimationFrame(tick);
+          rafId = requestAnimationFrame(tick);
         }
       };
 
@@ -1000,13 +1056,13 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
       let renderDirty = false;
       const requestRender = () => {
         if (disposed) return;
-        if (!isSoftwareGl) return; // continuous GPU loop already active
+        if (!isSoftwareGl) return;
         if (renderBusy) {
           renderDirty = true;
           return;
         }
         renderBusy = true;
-        frameId = requestAnimationFrame(() => {
+        rafId = requestAnimationFrame(() => {
           if (disposed) return;
           renderDirty = false;
           renderFrame();
@@ -1017,6 +1073,7 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         });
       };
       requestRenderRef.current = requestRender;
+      triggerRedraw = requestRender;
 
       controls.addEventListener('change', requestRender);
 
@@ -1031,9 +1088,15 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         if (disposed || !host) return;
         const w = host.clientWidth || window.innerWidth;
         const h = host.clientHeight || window.innerHeight;
-        camera.aspect = w / h;
+        const nextAspect = w / Math.max(1, h);
+        camera.aspect = nextAspect;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
+        if (mode === 'three-planet') {
+          const dist = computePlanetCameraDist(nextAspect);
+          camera.position.setLength(dist);
+          controls.update();
+        }
         if (tilesRenderer) tilesRenderer.setResolutionFromRenderer(camera, renderer);
         requestRender();
       };
@@ -1041,8 +1104,8 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
 
       return () => {
         disposed = true;
-        cancelAnimationFrame(frameId);
-        window.clearTimeout(frameId);
+        cancelAnimationFrame(rafId);
+        window.clearTimeout(timerId);
         window.removeEventListener('resize', handleResize);
         controls.removeEventListener('change', requestRender);
         renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
@@ -1059,11 +1122,104 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         renderer.dispose();
         terrainExportGroupRef.current = null;
         sunLightRef.current = null;
+        earthMaterialRef.current = null;
         atmoMaterialRef.current = null;
         cloudsMeshRef.current = null;
+        osintGroupRef.current = null;
         requestRenderRef.current = null;
       };
-    }, [mode, center.lat, center.lon, osintFeed, showOsint, tilesetUrl]);
+    }, [mode, center.lat, center.lon, terrainZoom, terrainExaggeration, tilesetUrl]);
+
+    // Sync live GodsEye OSINT satellites, earthquakes, and geodesic arcs AFTER main WebGL scene mount
+    useEffect(() => {
+      const group = osintGroupRef.current;
+      if (!group || mode !== 'three-planet') return;
+
+      while (group.children.length > 0) {
+        const child = group.children[0];
+        group.remove(child);
+        child.traverse((obj) => {
+          if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
+            obj.geometry?.dispose();
+            if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+            else obj.material?.dispose();
+          }
+        });
+      }
+
+      if (!showOsint || !osintFeed) {
+        requestRenderRef.current?.();
+        return;
+      }
+
+      const EARTH_R = 2.15;
+      for (const sat of osintFeed.satellites.slice(0, 8)) {
+        const altNorm = 0.16 + Math.min(0.42, (sat.altitudeKm / 1200) * 0.25);
+        const [px, py, pz] = latLonAltToCartesian(sat.lat, sat.lon, EARTH_R, altNorm);
+        const satModel = buildCompositeSatellite(
+          sat.category === 'station' ? 0xf59e0b : sat.category === 'weather' ? 0x34d399 : 0x38bdf8
+        );
+        satModel.position.set(px, py, pz);
+        satModel.lookAt(0, 0, 0);
+        group.add(satModel);
+
+        if (sat.orbitTrack.length >= 2) {
+          const pts = sat.orbitTrack.map(([oLon, oLat]) => {
+            const [ox, oy, oz] = latLonAltToCartesian(oLat, oLon, EARTH_R, altNorm);
+            return new THREE.Vector3(ox, oy, oz);
+          });
+          const trackGeo = new THREE.BufferGeometry().setFromPoints(pts);
+          const trackMat = new THREE.LineBasicMaterial({
+            color: sat.category === 'station' ? 0xf59e0b : 0x38bdf8,
+            transparent: true,
+            opacity: 0.42,
+          });
+          group.add(new THREE.Line(trackGeo, trackMat));
+        }
+      }
+
+      const topQuakes = [...osintFeed.quakes]
+        .sort((a, b) => b.magnitude - a.magnitude)
+        .slice(0, 14);
+
+      const pillarMat = new THREE.MeshStandardMaterial({
+        color: 0xfb7185,
+        emissive: 0xe11d48,
+        emissiveIntensity: 0.55,
+        roughness: 0.32,
+      });
+
+      for (const q of topQuakes) {
+        const h = 0.045 + Math.max(0, q.magnitude - 2) * 0.05;
+        const pGeo = new THREE.CylinderGeometry(0.01, 0.016, h, 8);
+        const pillar = new THREE.Mesh(pGeo, pillarMat);
+        const [qx, qy, qz] = latLonAltToCartesian(q.lat, q.lon, EARTH_R, h * 0.5);
+        pillar.position.set(qx, qy, qz);
+        _vecA.set(qx, qy, qz).normalize();
+        pillar.quaternion.setFromUnitVectors(_up, _vecA);
+        group.add(pillar);
+      }
+
+      for (const q of topQuakes.slice(0, 5)) {
+        const { coords } = buildGeodesicArc(center, { lat: q.lat, lon: q.lon }, 32);
+        if (coords.length < 3) continue;
+        const arcPts = coords.map(([aLon, aLat], idx) => {
+          const t = idx / (coords.length - 1);
+          const lift = Math.sin(t * Math.PI) * 0.3;
+          const [ax, ay, az] = latLonAltToCartesian(aLat, aLon, EARTH_R, 0.012 + lift);
+          return new THREE.Vector3(ax, ay, az);
+        });
+        const arcGeo = new THREE.BufferGeometry().setFromPoints(arcPts);
+        const arcMat = new THREE.LineBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.58,
+        });
+        group.add(new THREE.Line(arcGeo, arcMat));
+      }
+
+      requestRenderRef.current?.();
+    }, [mode, osintFeed, showOsint, center.lat, center.lon]);
 
     return (
       <div
@@ -1072,8 +1228,8 @@ export const ThreePlanetaryStudio: React.FC<Props> = React.memo(
         className="w-full h-full cursor-grab active:cursor-grabbing"
         aria-label={
           mode === 'three-planet'
-            ? 'Globe planétaire Three.js avec atmosphère GLSL, soleil temps réel et satellites'
-            : 'Studio Terrain Procédural Three.js et lecteur NASA 3D Tiles'
+            ? 'Terre spatiale HD NASA Blue Marble et lumières nocturnes VIIRS'
+            : 'Bloc topographique 3D réel AWS Terrarium DEM et orthophoto satellite Esri'
         }
       />
     );

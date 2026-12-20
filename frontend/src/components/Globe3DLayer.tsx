@@ -38,7 +38,7 @@ import {
   type EngineIntegrationStatus,
   type GlobeEngineMode,
 } from '../utils/geospatial3DEngine';
-import type { ThreeTilesStatus } from './ThreePlanetaryStudio';
+import type { TerrainBlockStats, ThreeTilesStatus } from './ThreePlanetaryStudio';
 import type { UrbanCityStats, UrbanCityStyleMode } from './ThreeUrbanCityStudio';
 
 const ThreePlanetaryStudio = lazyWithRetry(() =>
@@ -237,6 +237,14 @@ export const Globe3DLayer: React.FC<Props> = ({
     lon: number;
     name?: string;
   } | null>(null);
+  const [terrainOverrideCoords, setTerrainOverrideCoords] = useState<{
+    lat: number;
+    lon: number;
+    name?: string;
+    zoom?: number;
+  } | null>(null);
+  const [terrainExaggeration, setTerrainExaggeration] = useState<number>(2.4);
+  const [terrainStats, setTerrainStats] = useState<TerrainBlockStats>({ loading: false });
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const activeCenter = useMemo(() => {
@@ -312,12 +320,14 @@ export const Globe3DLayer: React.FC<Props> = ({
     };
   }, [osintEnabled, engineMode, activeCenter.lat, activeCenter.lon]);
 
-  // Clear urban override when user selects a new map coordinate
+  // Clear overrides when user selects a new map coordinate
   useEffect(() => {
     setUrbanOverrideCoords(null);
+    setTerrainOverrideCoords(null);
   }, [selectedCoords?.lat, selectedCoords?.lon]);
 
   const urbanCenter = urbanOverrideCoords ?? activeCenter;
+  const terrainCenter = terrainOverrideCoords ?? activeCenter;
 
   // Fetch live OpenStreetMap Overpass urban footprints when Ville 3D & Voxels mode is active
   useEffect(() => {
@@ -617,13 +627,13 @@ export const Globe3DLayer: React.FC<Props> = ({
                 ['linear'],
                 ['coalesce', ['get', 'render_height'], 12],
                 0,
-                '#334155',
-                25,
-                '#475569',
-                60,
-                '#64748b',
-                140,
-                '#38bdf8',
+                '#d6cfc2',
+                20,
+                '#e2ddd3',
+                50,
+                '#cbd5e1',
+                110,
+                '#93c5fd',
               ],
               'fill-extrusion-height': [
                 'interpolate',
@@ -1093,16 +1103,19 @@ export const Globe3DLayer: React.FC<Props> = ({
         >
           <ThreePlanetaryStudio
             mode={engineMode}
-            center={activeCenter}
+            center={engineMode === 'three-terrain-tiles' ? terrainCenter : activeCenter}
             osintFeed={osintFeed}
             solarHour={solarHour}
             siderealSpin={siderealSpin}
             showClouds={showClouds}
             showOsint={osintEnabled}
+            terrainZoom={terrainOverrideCoords?.zoom ?? 11}
+            terrainExaggeration={terrainExaggeration}
             tilesetUrl={activeTilesetUrl}
             exportGlbSeq={exportGlbSeq}
             onSelectLocation={(lat, lon) => onSelectLocation(lat, lon)}
             onTilesStatus={setTilesStatus}
+            onTerrainStats={setTerrainStats}
           />
         </React.Suspense>
       )}
@@ -1132,15 +1145,15 @@ export const Globe3DLayer: React.FC<Props> = ({
         data-testid="globe-3d-engine-dock"
         className={`absolute z-[28] pointer-events-auto ${
           hideFloatingControls
-            ? 'bottom-[82px] left-2.5 right-2.5'
+            ? 'bottom-[92px] left-2 right-2'
             : 'bottom-16 left-1/2 -translate-x-1/2 max-w-[min(860px,calc(100vw-220px))]'
         }`}
       >
-        <div className="bg-[#070d1a] border border-white/20 rounded-2xl shadow-2xl px-2.5 py-2 text-slate-100">
-          {/* Row 1: Engine Mode Switcher + 34 Engines Registry + Collapse */}
-          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap justify-between">
+        <div className="bg-[#070d1a] border border-white/20 rounded-2xl shadow-2xl px-2 py-2 sm:px-2.5 text-slate-100">
+          {/* Row 1: 4 Distinct Real-Data 3D Modes (grid on mobile so ZERO tabs clip!) + Registry + Collapse */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 justify-between">
             <div
-              className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+              className="grid grid-cols-4 sm:flex items-center gap-1 w-full sm:w-auto"
               role="tablist"
               aria-label="Moteurs de rendu 3D"
             >
@@ -1150,14 +1163,14 @@ export const Globe3DLayer: React.FC<Props> = ({
                 aria-selected={engineMode === 'maplibre-deck'}
                 data-testid="engine-tab-maplibre"
                 onClick={() => setEngineMode('maplibre-deck')}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium whitespace-nowrap transition-colors ${
+                className={`flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-xl text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap transition-colors ${
                   engineMode === 'maplibre-deck'
                     ? 'bg-sky-500 text-white shadow-sm'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10'
                 }`}
               >
-                <Globe2 size={13} />
-                <span>MapLibre + deck.gl</span>
+                <Globe2 size={12} className="shrink-0" />
+                <span className="truncate">Globe Sat</span>
               </button>
 
               <button
@@ -1166,14 +1179,14 @@ export const Globe3DLayer: React.FC<Props> = ({
                 aria-selected={engineMode === 'three-planet'}
                 data-testid="engine-tab-planet"
                 onClick={() => setEngineMode('three-planet')}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium whitespace-nowrap transition-colors ${
+                className={`flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-xl text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap transition-colors ${
                   engineMode === 'three-planet'
                     ? 'bg-indigo-500 text-white shadow-sm'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10'
                 }`}
               >
-                <Orbit size={13} />
-                <span>Three.js Planète</span>
+                <Orbit size={12} className="shrink-0" />
+                <span className="truncate">Terre HD</span>
               </button>
 
               <button
@@ -1182,14 +1195,14 @@ export const Globe3DLayer: React.FC<Props> = ({
                 aria-selected={engineMode === 'three-terrain-tiles'}
                 data-testid="engine-tab-terrain"
                 onClick={() => setEngineMode('three-terrain-tiles')}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium whitespace-nowrap transition-colors ${
+                className={`flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-xl text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap transition-colors ${
                   engineMode === 'three-terrain-tiles'
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10'
                 }`}
               >
-                <Mountain size={13} />
-                <span>Terrain &amp; 3D Tiles</span>
+                <Mountain size={12} className="shrink-0" />
+                <span className="truncate">Relief DEM</span>
               </button>
 
               <button
@@ -1198,23 +1211,23 @@ export const Globe3DLayer: React.FC<Props> = ({
                 aria-selected={engineMode === 'three-urban-city'}
                 data-testid="engine-tab-urban"
                 onClick={() => setEngineMode('three-urban-city')}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium whitespace-nowrap transition-colors ${
+                className={`flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-xl text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap transition-colors ${
                   engineMode === 'three-urban-city'
                     ? 'bg-amber-600 text-white shadow-sm'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10'
                 }`}
               >
-                <Building2 size={13} />
-                <span>Ville 3D &amp; Voxels</span>
+                <Building2 size={12} className="shrink-0" />
+                <span className="truncate">Ville 3D</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center justify-between sm:justify-end gap-1 shrink-0">
               <button
                 type="button"
                 data-testid="open-engines-matrix-btn"
                 onClick={() => setEnginesModalOpen(true)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-white/8 hover:bg-white/14 text-sky-200 border border-white/10 transition-colors whitespace-nowrap"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10.5px] sm:text-[11px] font-medium bg-white/8 hover:bg-white/14 text-sky-200 border border-white/10 transition-colors whitespace-nowrap"
                 title="Voir la compatibilité des 34 moteurs 3D"
               >
                 <Layers size={12} />
@@ -1387,20 +1400,84 @@ export const Globe3DLayer: React.FC<Props> = ({
               )}
 
               {engineMode === 'three-terrain-tiles' && (
-                <div className="w-full flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="export-glb-btn"
-                    onClick={() => setExportGlbSeq((s) => s + 1)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40 transition-colors shrink-0"
-                  >
-                    <Download size={12} />
-                    <span>Exporter .GLB</span>
-                  </button>
+                <div className="w-full flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="terrain-preset-toubkal"
+                      onClick={() =>
+                        setTerrainOverrideCoords({
+                          lat: 31.0592,
+                          lon: -7.9158,
+                          name: 'Jbel Toubkal · Atlas',
+                          zoom: 11,
+                        })
+                      }
+                      className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-medium bg-white/6 hover:bg-white/14 text-emerald-200 border border-white/10 transition-colors"
+                    >
+                      <Mountain size={10} className="shrink-0" />
+                      <span>Toubkal</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="terrain-preset-montblanc"
+                      onClick={() =>
+                        setTerrainOverrideCoords({
+                          lat: 45.8326,
+                          lon: 6.8652,
+                          name: 'Mont Blanc · Alpes',
+                          zoom: 11,
+                        })
+                      }
+                      className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-medium bg-white/6 hover:bg-white/14 text-sky-200 border border-white/10 transition-colors"
+                    >
+                      <Mountain size={10} className="shrink-0" />
+                      <span>Mont Blanc</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="terrain-preset-canyon"
+                      onClick={() =>
+                        setTerrainOverrideCoords({
+                          lat: 36.1069,
+                          lon: -112.1129,
+                          name: 'Grand Canyon',
+                          zoom: 11,
+                        })
+                      }
+                      className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-medium bg-white/6 hover:bg-white/14 text-amber-200 border border-white/10 transition-colors"
+                    >
+                      <Mountain size={10} className="shrink-0" />
+                      <span>Canyon</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTerrainExaggeration((v) => (v >= 3.6 ? 1.5 : Number((v + 1.1).toFixed(1))))
+                      }
+                      className="px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-medium bg-white/6 hover:bg-white/14 text-slate-200 border border-white/10 transition-colors tabular-nums"
+                      title="Exagération verticale du relief DEM"
+                    >
+                      ×{terrainExaggeration.toFixed(1)}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="export-glb-btn"
+                      onClick={() => setExportGlbSeq((s) => s + 1)}
+                      className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-medium bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40 transition-colors ml-auto"
+                    >
+                      <Download size={10} className="shrink-0" />
+                      <span>.GLB</span>
+                    </button>
+                  </div>
 
                   <form
                     onSubmit={handleApplyTilesetUrl}
-                    className="flex items-center gap-1 flex-1 min-w-[200px]"
+                    className="flex items-center gap-1 w-full"
                   >
                     <input
                       type="url"
@@ -1408,13 +1485,13 @@ export const Globe3DLayer: React.FC<Props> = ({
                       onChange={(e) => setTilesetDraftUrl(e.target.value)}
                       placeholder="URL OGC 3D Tiles (tileset.json — NASA 3DTilesRendererJS)"
                       aria-label="URL OGC 3D Tiles tileset.json"
-                      className="flex-1 min-w-0 bg-white/6 border border-white/15 rounded-lg px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
+                      className="flex-1 min-w-0 bg-white/6 border border-white/15 rounded-lg px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
                     />
                     <button
                       type="submit"
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 border border-sky-400/40 transition-colors whitespace-nowrap"
+                      className="px-2 py-1 rounded-lg text-[11px] font-medium bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 border border-sky-400/40 transition-colors whitespace-nowrap"
                     >
-                      Charger 3D Tiles
+                      3D Tiles
                     </button>
                     {activeTilesetUrl && (
                       <button
@@ -1432,19 +1509,22 @@ export const Globe3DLayer: React.FC<Props> = ({
                     )}
                   </form>
 
-                  {tilesStatus.state !== 'idle' && tilesStatus.message && (
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-md ${
-                        tilesStatus.state === 'error'
-                          ? 'bg-rose-500/20 text-rose-200'
-                          : tilesStatus.state === 'loaded'
-                          ? 'bg-emerald-500/20 text-emerald-200'
-                          : 'bg-sky-500/20 text-sky-200'
-                      }`}
-                    >
-                      {tilesStatus.message}
+                  <div className="w-full flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-white/8">
+                    <span className="truncate">
+                      {tilesStatus.state !== 'idle' && tilesStatus.message
+                        ? tilesStatus.message
+                        : terrainStats.loading
+                        ? 'Extraction DEM AWS Terrarium & satellite Esri...'
+                        : terrainStats.error
+                        ? terrainStats.error
+                        : terrainStats.maxElevM !== undefined
+                        ? `DEM Terrarium + Satellite Esri · ${terrainStats.minElevM}m → ${terrainStats.maxElevM}m (${((terrainStats.spanMeters ?? 0) / 1000).toFixed(1)} km)`
+                        : 'Bloc topographique 3D réel prêt'}
                     </span>
-                  )}
+                    <span className="tabular-nums text-slate-500 shrink-0 ml-2">
+                      {terrainCenter.lat.toFixed(3)}°, {terrainCenter.lon.toFixed(3)}°
+                    </span>
+                  </div>
                 </div>
               )}
 

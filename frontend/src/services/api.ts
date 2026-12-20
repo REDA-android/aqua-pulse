@@ -954,3 +954,31 @@ export async function fetchOsmUrbanScene(
   );
   return parseJsonResponse<OsmUrbanSceneData>(res, 'Données urbaines OSM 3D indisponibles');
 }
+
+export interface RealTerrainPatchData {
+  lat: number;
+  lon: number;
+  zoom: number;
+  gridSize: number;
+  spanMeters: number;
+  minElevM: number;
+  maxElevM: number;
+  meanElevM: number;
+  elevationsM: number[];
+  imageryDataUrl: string;
+  source: 'terrarium-esri-live';
+}
+
+export async function fetchRealTerrainPatch(
+  lat: number,
+  lon: number,
+  zoom = 11
+): Promise<RealTerrainPatchData> {
+  const res = await fetch(
+    `/api/3d/terrain-patch?lat=${encodeURIComponent(lat.toFixed(4))}&lon=${encodeURIComponent(
+      lon.toFixed(4)
+    )}&zoom=${encodeURIComponent(String(zoom))}`
+  );
+  return parseJsonResponse<RealTerrainPatchData>(res, 'Relief DEM satellite indisponible');
+}
+
