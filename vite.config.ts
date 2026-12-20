@@ -10,14 +10,12 @@ export default defineConfig({
   envDir: __dirname,
   plugins: [react()],
   resolve: {
-    dedupe: ['react', 'react-dom', 'three'],
+    dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {
     entries: [
       'index.html',
       'src/components/Globe3DLayer.tsx',
-      'src/components/ThreePlanetaryStudio.tsx',
-      'src/components/ThreeUrbanCityStudio.tsx',
     ],
     include: [
       'react',
@@ -39,15 +37,6 @@ export default defineConfig({
       'firebase/auth',
       'firebase/firestore',
       'recharts',
-      'three',
-      'three/addons/controls/OrbitControls.js',
-      'three/addons/environments/RoomEnvironment.js',
-      'three/addons/exporters/GLTFExporter.js',
-      '3d-tiles-renderer',
-      '@deck.gl/core',
-      '@deck.gl/layers',
-      '@deck.gl/mapbox',
-      '@turf/turf',
     ],
     exclude: ['maplibre-gl'],
   },
@@ -62,8 +51,6 @@ export default defineConfig({
           jspdf: ['jspdf'],
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
           gmaps: ['@vis.gl/react-google-maps'],
-          three: ['three', '3d-tiles-renderer'],
-          deckgl: ['@deck.gl/core', '@deck.gl/layers', '@deck.gl/mapbox'],
         },
       },
     },
@@ -73,5 +60,6 @@ export default defineConfig({
     port: 3000,
     allowedHosts: true,
     hmr: false,
+    ws: false,
   },
 });

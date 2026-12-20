@@ -21,13 +21,6 @@ import {
 import { runOrbisAgentTurn } from './services/orbisAgentRunner.ts';
 import { runSiteWebResearch } from './services/siteResearch.ts';
 import { generateGeologicalVectorDiagram } from './services/vectorDiagram.ts';
-import { fetchLiveOsintFeed } from './services/osintFeed.ts';
-import { fetchOsmUrbanData } from './services/osmUrbanService.ts';
-import {
-  fetchEarthEquirectangularTexture,
-  fetchRealTerrainPatch,
-  fetchUrbanOrthophoto,
-} from './services/real3DAssets.ts';
 import { analyzeAlphaEarthGee } from './services/alphaEarthGee.ts';
 import { getAppleMapsToken } from './services/appleMapsToken.ts';
 import { TtlCache } from './services/cache.ts';
@@ -1805,82 +1798,6 @@ export function createApiApp(): Express {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       res.status(resolveApiErrorStatus(err)).json({ detail: msg });
-    }
-  });
-
-  app.get('/api/osint/feed', async (req: Request, res: Response) => {
-    const lat = parseCoord(req.query.lat, -90, 90) ?? 31;
-    const lon = parseCoord(req.query.lon, -180, 180) ?? -6;
-    try {
-      const feed = await fetchLiveOsintFeed(lat, lon);
-      res.json(feed);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(502).json({ detail: msg });
-    }
-  });
-
-  app.get('/api/urban/osm', async (req: Request, res: Response) => {
-    const lat = parseCoord(req.query.lat, -90, 90) ?? 48.8566;
-    const lon = parseCoord(req.query.lon, -180, 180) ?? 2.3522;
-    const rawRadius = Number(req.query.radius);
-    const radius = Number.isFinite(rawRadius) ? rawRadius : 280;
-    try {
-      const data = await fetchOsmUrbanData(lat, lon, radius);
-      res.json(data);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(502).json({ detail: msg });
-    }
-  });
-
-  app.get('/api/3d/earth-texture', async (req: Request, res: Response) => {
-    const layer = req.query.layer === 'night' ? 'night' : 'day';
-    try {
-      const jpg = await fetchEarthEquirectangularTexture(layer);
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
-      res.send(jpg);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ detail: `Texture NASA GIBS indisponible : ${msg}` });
-    }
-  });
-
-  app.get('/api/3d/terrain-patch', async (req: Request, res: Response) => {
-    const lat = parseCoord(req.query.lat, -85, 85);
-    const lon = parseCoord(req.query.lon, -180, 180);
-    if (lat === null || lon === null) {
-      res.status(400).json({ detail: 'Coordonnées lat/lon valides requises.' });
-      return;
-    }
-    const zoom = parseBoundedInt(req.query.zoom, 11, 8, 13);
-    try {
-      const patch = await fetchRealTerrainPatch(lat, lon, zoom);
-      res.setHeader('Cache-Control', 'public, max-age=1200');
-      res.json(patch);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ detail: `Bloc DEM topographique indisponible : ${msg}` });
-    }
-  });
-
-  app.get('/api/3d/orthophoto', async (req: Request, res: Response) => {
-    const lat = parseCoord(req.query.lat, -85, 85);
-    const lon = parseCoord(req.query.lon, -180, 180);
-    if (lat === null || lon === null) {
-      res.status(400).json({ detail: 'Coordonnées lat/lon valides requises.' });
-      return;
-    }
-    const span = parseBoundedInt(req.query.span, 540, 150, 2000);
-    try {
-      const jpg = await fetchUrbanOrthophoto(lat, lon, span);
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.send(jpg);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ detail: `Orthophoto satellite indisponible : ${msg}` });
     }
   });
 

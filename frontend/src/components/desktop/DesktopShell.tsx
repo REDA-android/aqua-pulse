@@ -6,7 +6,6 @@ import {
   BellRing,
   Crosshair,
   Database,
-  FlaskConical,
   FolderOpen,
   Loader2,
   MessageSquare,
@@ -62,7 +61,6 @@ const STUDIO_TABS: Array<{ id: StudioTab; labelKey: I18nKey; icon: any }> = [
   { id: 'satellite', labelKey: 'nav.satellite', icon: Satellite },
   { id: 'monitoring', labelKey: 'nav.monitoring', icon: BellRing },
   { id: 'catalog', labelKey: 'nav.catalog', icon: Database },
-  { id: 'lab', labelKey: 'nav.lab', icon: FlaskConical },
   { id: 'assistant', labelKey: 'nav.assistant', icon: MessageSquare },
 ];
 
