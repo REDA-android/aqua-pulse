@@ -136,7 +136,7 @@ export const SpectralHistoryChart: React.FC<Props> = React.memo(
     return (
       <section
         aria-label={`Variation temporelle de l'index spectral ${series.indexName} sur 30 jours`}
-        className="spatial-card rounded-2xl p-4 space-y-3"
+        className="orbis-section p-3.5 space-y-3"
       >
         {/* Header: Title + Unboxed Metadata + Delta Readout */}
         <div className="flex items-start justify-between gap-2">
@@ -180,7 +180,7 @@ export const SpectralHistoryChart: React.FC<Props> = React.memo(
           <div
             role="tablist"
             aria-label="Choisir l'index spectral à visualiser sur 30 jours"
-            className="flex items-center gap-1 p-1 rounded-xl bg-[#050811]/80 border border-white/[0.06] overflow-x-auto no-scrollbar"
+            className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07] overflow-x-auto no-scrollbar"
           >
             {quickChoices.map((idx) => {
               const isSelected = idx === series.indexName;
@@ -193,8 +193,8 @@ export const SpectralHistoryChart: React.FC<Props> = React.memo(
                   onClick={() => onSelectSpectralIndex(idx)}
                   className={`flex-1 min-w-[50px] h-7 px-2 rounded-lg text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 phi-transition ${
                     isSelected
-                      ? 'bg-white/15 text-white shadow-sm ring-1 ring-white/15'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'
+                      ? 'bg-white/14 text-white border border-white/15'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.05] border border-transparent'
                   }`}
                 >
                   {idx}

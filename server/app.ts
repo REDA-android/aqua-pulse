@@ -21,6 +21,8 @@ import {
 import { runOrbisAgentTurn } from './services/orbisAgentRunner.ts';
 import { runSiteWebResearch } from './services/siteResearch.ts';
 import { generateGeologicalVectorDiagram } from './services/vectorDiagram.ts';
+import { fetchLiveOsintFeed } from './services/osintFeed.ts';
+import { fetchOsmUrbanData } from './services/osmUrbanService.ts';
 import { analyzeAlphaEarthGee } from './services/alphaEarthGee.ts';
 import { getAppleMapsToken } from './services/appleMapsToken.ts';
 import { TtlCache } from './services/cache.ts';
@@ -1798,6 +1800,32 @@ export function createApiApp(): Express {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       res.status(resolveApiErrorStatus(err)).json({ detail: msg });
+    }
+  });
+
+  app.get('/api/osint/feed', async (req: Request, res: Response) => {
+    const lat = parseCoord(req.query.lat, -90, 90) ?? 31;
+    const lon = parseCoord(req.query.lon, -180, 180) ?? -6;
+    try {
+      const feed = await fetchLiveOsintFeed(lat, lon);
+      res.json(feed);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: msg });
+    }
+  });
+
+  app.get('/api/urban/osm', async (req: Request, res: Response) => {
+    const lat = parseCoord(req.query.lat, -90, 90) ?? 48.8566;
+    const lon = parseCoord(req.query.lon, -180, 180) ?? 2.3522;
+    const rawRadius = Number(req.query.radius);
+    const radius = Number.isFinite(rawRadius) ? rawRadius : 280;
+    try {
+      const data = await fetchOsmUrbanData(lat, lon, radius);
+      res.json(data);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ detail: msg });
     }
   });
 

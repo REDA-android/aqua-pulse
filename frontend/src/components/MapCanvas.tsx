@@ -21,10 +21,11 @@ import {
 } from '../types';
 import { buildAoiPolygonFromRing, buildRectangleAoi } from '../utils/aoiGeometry';
 import { fetchAppleMapsToken } from '../services/api';
-const GoogleMapsLayer = React.lazy(() =>
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+const GoogleMapsLayer = lazyWithRetry(() =>
   import('./GoogleMapsLayer').then((m) => ({ default: m.GoogleMapsLayer }))
 );
-const Globe3DLayer = React.lazy(() =>
+const Globe3DLayer = lazyWithRetry(() =>
   import('./Globe3DLayer').then((m) => ({ default: m.Globe3DLayer }))
 );
 import { DeviceShell, SheetDetent, ViewportMode } from '../utils/viewportLayout';

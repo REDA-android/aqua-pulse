@@ -1,15 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  BookOpen,
   BookmarkPlus,
   Check,
-  Database,
   Download,
   ExternalLink,
-  FlaskConical,
   GitBranch,
-  Globe,
-  Layers,
   Loader2,
   Scale,
   Search,
@@ -251,9 +246,9 @@ export const ScienceLabView: React.FC<Props> = React.memo(
 
     return (
       <section aria-label="Studio Géosciences, Recherche Web & Diagrammes Vectoriels" className="space-y-3">
-        {/* Top Lab Navigation (5 responsive touch-friendly tabs) */}
+        {/* Top Lab Navigation (5 responsive clean typography tabs) */}
         <div
-          className="flex items-center gap-1 overflow-x-auto mobile-scroller p-1 rounded-xl bg-[#050811] border border-white/[0.08]"
+          className="orbis-section !rounded-xl grid grid-cols-5 gap-1 p-1"
           role="tablist"
         >
           <button
@@ -262,14 +257,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
             data-testid="lab-tab-research"
             aria-selected={labSection === 'research'}
             onClick={() => setLabSection('research')}
-            className={`flex-1 min-w-[74px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-8 px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap truncate transition-colors ${
               labSection === 'research'
-                ? 'bg-indigo-400/20 text-indigo-200 ring-1 ring-indigo-400/40 shadow-sm'
+                ? 'bg-white/[0.11] text-sky-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Globe size={12} />
-            <span>{t('lab.research')}</span>
+            {t('lab.research')}
           </button>
           <button
             type="button"
@@ -277,14 +271,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
             data-testid="lab-tab-vector"
             aria-selected={labSection === 'vector'}
             onClick={() => setLabSection('vector')}
-            className={`flex-1 min-w-[74px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-8 px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap truncate transition-colors ${
               labSection === 'vector'
-                ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40 shadow-sm'
+                ? 'bg-white/[0.11] text-sky-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Layers size={12} />
-            <span>{t('lab.vector')}</span>
+            {t('lab.vector')}
           </button>
           <button
             type="button"
@@ -292,14 +285,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
             data-testid="lab-tab-literature"
             aria-selected={labSection === 'literature'}
             onClick={() => setLabSection('literature')}
-            className={`flex-1 min-w-[68px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-8 px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap truncate transition-colors ${
               labSection === 'literature'
-                ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40 shadow-sm'
+                ? 'bg-white/[0.11] text-sky-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <BookOpen size={12} />
-            <span>{t('lab.literature')}</span>
+            {t('lab.literature')}
           </button>
           <button
             type="button"
@@ -307,14 +299,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
             data-testid="lab-tab-chem"
             aria-selected={labSection === 'chem'}
             onClick={() => setLabSection('chem')}
-            className={`flex-1 min-w-[66px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-8 px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap truncate transition-colors ${
               labSection === 'chem'
-                ? 'bg-teal-400/20 text-teal-200 ring-1 ring-teal-400/40 shadow-sm'
+                ? 'bg-white/[0.11] text-sky-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <FlaskConical size={12} />
-            <span>{t('lab.chem')}</span>
+            {t('lab.chem')}
           </button>
           <button
             type="button"
@@ -322,16 +313,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
             data-testid="lab-tab-curator"
             aria-selected={labSection === 'curator'}
             onClick={() => setLabSection('curator')}
-            className={`flex-1 min-w-[78px] h-9 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-8 px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap truncate transition-colors ${
               labSection === 'curator'
-                ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/40 shadow-sm'
+                ? 'bg-white/[0.11] text-sky-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Database size={12} />
-            <span>
-              {t('lab.curator')} ({curatedItems.length})
-            </span>
+            {t('lab.curator')} ({curatedItems.length})
           </button>
         </div>
 
@@ -357,13 +345,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                 e.preventDefault();
                 void handleSearchLiterature();
               }}
-              className="spatial-card rounded-2xl p-3 space-y-2.5"
+              className="orbis-section p-3.5 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold text-white">
                   Littérature, Essais & Dépôts GitHub
                 </h2>
-                <span className="text-[10px] font-mono text-sky-300">Open APIs</span>
+                <span className="text-[10px] font-mono text-slate-400">Open APIs</span>
               </div>
 
               <div className="flex gap-2">
@@ -373,7 +361,7 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                   onChange={(e) => setLitQuery(e.target.value)}
                   placeholder="Articles, essais, GitHub..."
                   aria-label="Requête scientifique multi-sources"
-                  className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#050811] border border-white/10 focus:border-sky-400/60 focus:outline-none text-xs text-white placeholder-slate-500"
+                  className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#050811]/80 border border-white/10 focus:border-sky-400/60 focus:outline-none text-xs text-white placeholder-slate-500"
                 />
                 <button
                   type="submit"
@@ -392,10 +380,10 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                     key={src.id}
                     type="button"
                     onClick={() => setLitSource(src.id)}
-                    className={`h-7 px-2 rounded-lg text-[10.5px] font-medium border transition-colors ${
+                    className={`h-7 px-2.5 rounded-lg text-[10.5px] font-medium transition-colors ${
                       litSource === src.id
-                        ? 'bg-sky-400/20 text-sky-200 border-sky-400/40'
-                        : 'bg-transparent text-slate-400 border-white/[0.08] hover:text-slate-200'
+                        ? 'bg-white/[0.1] text-sky-300'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
                     }`}
                   >
                     {src.label}
@@ -404,13 +392,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
               </div>
 
               {litItems.length === 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                <div className="border-t border-white/[0.07] divide-y divide-white/[0.06] pt-1">
                   {defaultSuggestions.map((s) => (
                     <button
                       key={s}
                       type="button"
                       onClick={() => void handleSearchLiterature(s)}
-                      className="text-[10.5px] px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-sky-400/15 border border-white/[0.08] text-slate-300 text-left truncate max-w-full"
+                      className="w-full py-1.5 text-[11px] text-slate-400 hover:text-sky-200 text-left truncate transition-colors"
                     >
                       {s}
                     </button>
@@ -419,15 +407,15 @@ export const ScienceLabView: React.FC<Props> = React.memo(
               )}
             </form>
 
-            {/* Semantic Embedding Re-Ranker (gemini-embedding-2) */}
+            {/* Semantic Embedding Re-Ranker */}
             {litItems.length > 1 && (
-              <div className="spatial-card rounded-2xl p-3 space-y-2">
+              <div className="orbis-section p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-emerald-300 inline-flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1.5">
                     <Sparkles size={12} />
-                    <span>Classement sémantique (gemini-embedding-2)</span>
+                    <span>Classement sémantique</span>
                   </span>
-                  <span className="text-[10px] font-mono text-slate-400">Cosinus</span>
+                  <span className="text-[10px] font-mono text-slate-500">Cosinus</span>
                 </div>
                 <div className="flex gap-2">
                   <input
@@ -435,13 +423,13 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                     value={semanticFocus}
                     onChange={(e) => setSemanticFocus(e.target.value)}
                     placeholder="Critère fin (ex: stress hydrique Sentinel-2 agriculture)..."
-                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#050811] border border-white/10 text-[11px] text-white placeholder-slate-500 focus:outline-none"
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-white/[0.04] border border-white/[0.09] text-[11px] text-white placeholder-slate-500 focus:border-sky-400/55 focus:outline-none"
                   />
                   <button
                     type="button"
                     disabled={rankingBusy}
                     onClick={() => void handleSemanticRerank()}
-                    className="h-8 px-2.5 rounded-lg bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40"
+                    className="h-8 px-2.5 rounded-lg bg-sky-400/18 hover:bg-sky-400/26 border border-sky-400/35 text-sky-100 text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 transition-colors"
                   >
                     {rankingBusy ? <Loader2 size={12} className="animate-spin" /> : <Scale size={12} />}
                     <span>Classer</span>
@@ -462,100 +450,102 @@ export const ScienceLabView: React.FC<Props> = React.memo(
               </p>
             )}
 
-            <div className="space-y-2">
-              {litItems.map((item) => {
-                const sim = rankedMap[item.id];
-                const triage = triageResults[item.id];
-                const relevanceAnswer = triage?.answers?.rigor_rubric;
-                const evidenceAnswer = triage?.answers?.high_impact_evidence;
-                return (
-                  <article key={`${item.source}-${item.id}`} className="spatial-card rounded-xl p-3 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-[10.5px] font-mono text-sky-300 truncate">
-                          {item.source.toUpperCase()}
-                          {item.year ? ` · ${item.year}` : ''}
-                          {item.citationCount !== null
-                            ? ` · ${item.source === 'github' ? '★' : 'Cit.'} ${item.citationCount}`
-                            : ''}
-                          {typeof sim === 'number' ? ` · Sim ${(sim * 100).toFixed(1)}%` : ''}
-                        </p>
-                        <h3 className="text-xs font-bold text-white leading-snug mt-0.5">
-                          {item.title}
-                        </h3>
-                        <p className="text-[10.5px] text-slate-400 truncate mt-0.5">
-                          {item.venue}
-                          {item.authors.length > 0 ? ` · ${item.authors.slice(0, 2).join(', ')}` : ''}
-                        </p>
+            {litItems.length > 0 && (
+              <div className="orbis-section divide-y divide-white/[0.07] overflow-hidden">
+                {litItems.map((item) => {
+                  const sim = rankedMap[item.id];
+                  const triage = triageResults[item.id];
+                  const relevanceAnswer = triage?.answers?.rigor_rubric;
+                  const evidenceAnswer = triage?.answers?.high_impact_evidence;
+                  return (
+                    <article key={`${item.source}-${item.id}`} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-mono text-sky-300 truncate tabular-nums">
+                            {item.source.toUpperCase()}
+                            {item.year ? ` · ${item.year}` : ''}
+                            {item.citationCount !== null
+                              ? ` · ${item.source === 'github' ? '★' : 'Cit.'} ${item.citationCount}`
+                              : ''}
+                            {typeof sim === 'number' ? ` · Sim ${(sim * 100).toFixed(1)}%` : ''}
+                          </p>
+                          <h3 className="text-xs font-bold text-white leading-snug mt-0.5">
+                            {item.title}
+                          </h3>
+                          <p className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                            {item.venue}
+                            {item.authors.length > 0 ? ` · ${item.authors.slice(0, 2).join(', ')}` : ''}
+                          </p>
+                        </div>
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Ouvrir ${item.title}`}
+                          className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-sky-300 shrink-0"
+                        >
+                          {item.source === 'github' ? <GitBranch size={13} /> : <ExternalLink size={12} />}
+                        </a>
                       </div>
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Ouvrir ${item.title}`}
-                        className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-sky-300 shrink-0"
-                      >
-                        {item.source === 'github' ? <GitBranch size={13} /> : <ExternalLink size={12} />}
-                      </a>
-                    </div>
 
-                    {item.abstract && (
-                      <p className="text-[11px] text-slate-300 leading-relaxed line-clamp-3">
-                        {item.abstract}
-                      </p>
-                    )}
+                      {item.abstract && (
+                        <p className="text-[11px] text-slate-300 leading-relaxed line-clamp-3">
+                          {item.abstract}
+                        </p>
+                      )}
 
-                    {triage && (
-                      <div className="p-2 rounded-lg bg-[#050811] border border-indigo-400/30 text-[10.5px] font-mono space-y-0.5">
-                        <div className="flex items-center justify-between text-indigo-300">
-                          <span>Decisions Score ({triage.model})</span>
-                          {relevanceAnswer && (
-                            <span className="tabular-nums">
-                              Rigueur: {(Number(relevanceAnswer.score ?? 0) + 1).toFixed(1)}/5
-                            </span>
+                      {triage && (
+                        <div className="rounded-lg bg-white/[0.03] border border-white/[0.07] px-2.5 py-1.5 text-[10.5px] font-mono space-y-0.5">
+                          <div className="flex items-center justify-between text-sky-300">
+                            <span>Évaluation scientifique</span>
+                            {relevanceAnswer && (
+                              <span className="tabular-nums">
+                                Rigueur: {(Number(relevanceAnswer.score ?? 0) + 1).toFixed(1)}/5
+                              </span>
+                            )}
+                          </div>
+                          {evidenceAnswer && (
+                            <p className="text-slate-300 tabular-nums">
+                              Preuve empirique: {Math.round((evidenceAnswer.noul ?? 0) * 100)}% (conf.{' '}
+                              {Math.round((evidenceAnswer.confidence ?? 0) * 100)}%)
+                            </p>
                           )}
                         </div>
-                        {evidenceAnswer && (
-                          <p className="text-slate-300 tabular-nums">
-                            Preuve empirique: {Math.round((evidenceAnswer.noul ?? 0) * 100)}% (conf.{' '}
-                            {Math.round((evidenceAnswer.confidence ?? 0) * 100)}%)
-                          </p>
-                        )}
+                      )}
+
+                      <div className="flex items-center gap-3 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCurateWork(item)}
+                          className={`text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                            curatedMark[item.id]
+                              ? 'text-emerald-300'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {curatedMark[item.id] ? <Check size={12} /> : <BookmarkPlus size={12} />}
+                          <span>{curatedMark[item.id] ? 'Enregistré' : 'Curateur'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={triagingId === item.id}
+                          onClick={() => void handleDecisionTriageItem(item)}
+                          className="text-[11px] font-medium text-sky-300 hover:text-sky-200 inline-flex items-center gap-1 disabled:opacity-40"
+                        >
+                          {triagingId === item.id ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <Scale size={12} />
+                          )}
+                          <span>Score IA</span>
+                        </button>
                       </div>
-                    )}
-
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleCurateWork(item)}
-                        className={`h-7 px-2.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 border transition-colors ${
-                          curatedMark[item.id]
-                            ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/40'
-                            : 'bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 border-white/10'
-                        }`}
-                      >
-                        {curatedMark[item.id] ? <Check size={11} /> : <BookmarkPlus size={11} />}
-                        <span>{curatedMark[item.id] ? 'Enregistré' : 'Curateur'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={triagingId === item.id}
-                        onClick={() => void handleDecisionTriageItem(item)}
-                        className="h-7 px-2.5 rounded-lg bg-indigo-400/15 hover:bg-indigo-400/25 border border-indigo-400/30 text-[10.5px] font-medium text-indigo-200 inline-flex items-center gap-1 disabled:opacity-40"
-                      >
-                        {triagingId === item.id ? (
-                          <Loader2 size={11} className="animate-spin" />
-                        ) : (
-                          <Scale size={11} />
-                        )}
-                        <span>Score IA</span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -571,7 +561,7 @@ export const ScienceLabView: React.FC<Props> = React.memo(
         {/* SECTION 3: Dataset Curator (Firestore synced + CSV/JSON export) */}
         {labSection === 'curator' && (
           <div className="space-y-3">
-            <div className="spatial-card rounded-2xl p-3 space-y-2.5">
+            <div className="orbis-section p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-xs font-bold text-white">Dataset Curator</h2>
@@ -599,10 +589,10 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                       key={k}
                       type="button"
                       onClick={() => setCuratorFilter(k)}
-                      className={`h-7 px-2 rounded-lg text-[10.5px] font-medium border ${
+                      className={`h-7 px-2.5 rounded-lg text-[10.5px] font-medium transition-colors ${
                         curatorFilter === k
-                          ? 'bg-sky-400/20 text-sky-200 border-sky-400/40'
-                          : 'bg-transparent text-slate-400 border-white/[0.08]'
+                          ? 'bg-white/[0.1] text-sky-300'
+                          : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
                       }`}
                     >
                       {k === 'all' ? 'Tout' : k}
@@ -612,11 +602,11 @@ export const ScienceLabView: React.FC<Props> = React.memo(
               </div>
 
               {filteredCurated.length > 0 && (
-                <div className="flex gap-2">
+                <div className="flex gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => exportCuratedData('csv')}
-                    className="flex-1 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1.5"
+                    className="flex-1 h-8 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1.5"
                   >
                     <Download size={12} />
                     <span>Exporter CSV</span>
@@ -624,7 +614,7 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                   <button
                     type="button"
                     onClick={() => exportCuratedData('json')}
-                    className="flex-1 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1.5"
+                    className="flex-1 h-8 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1.5"
                   >
                     <Download size={12} />
                     <span>Exporter JSON</span>
@@ -634,16 +624,16 @@ export const ScienceLabView: React.FC<Props> = React.memo(
             </div>
 
             {filteredCurated.length === 0 ? (
-              <div className="spatial-card rounded-2xl p-6 text-center space-y-1.5">
+              <div className="orbis-section p-6 text-center space-y-1.5">
                 <p className="text-xs font-semibold text-slate-300">Aucun élément curé pour le moment</p>
                 <p className="text-[11px] text-slate-400">
                   Enregistrez des articles depuis Veille & Code ou des composés depuis Chimie & MS.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="orbis-section divide-y divide-white/[0.07] overflow-hidden">
                 {filteredCurated.map((c) => (
-                  <article key={c.id} className="spatial-card rounded-xl p-3 space-y-1.5">
+                  <article key={c.id} className="p-3.5 space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-[10px] font-mono text-sky-300 uppercase">
@@ -660,7 +650,7 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label={`Ouvrir ${c.title}`}
-                            className="w-7 h-7 rounded-lg bg-white/[0.05] text-sky-300 flex items-center justify-center"
+                            className="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-sky-300 flex items-center justify-center"
                           >
                             <ExternalLink size={12} />
                           </a>
@@ -669,7 +659,7 @@ export const ScienceLabView: React.FC<Props> = React.memo(
                           type="button"
                           onClick={() => void onDeleteCuratedItem(c.id)}
                           aria-label={`Supprimer ${c.title}`}
-                          className="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center"
+                          className="w-7 h-7 rounded-lg text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 flex items-center justify-center"
                         >
                           <Trash2 size={12} />
                         </button>

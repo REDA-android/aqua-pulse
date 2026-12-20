@@ -136,138 +136,145 @@ export const MultiDateSeriesPanel: React.FC<Props> = React.memo(
     const anomalyBadge = useMemo(() => {
       const a = series?.stats.latest_anomaly;
       if (!a || a === 'normal') {
-        return { label: 'Normal', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' };
+        return { label: 'Normal', textCls: 'text-emerald-300', dotCls: 'bg-emerald-400' };
       }
       if (a === 'anomaly_low') {
-        return { label: 'Anomalie Basse', cls: 'bg-rose-500/20 text-rose-200 border-rose-400/40' };
+        return { label: 'Anomalie Basse', textCls: 'text-rose-300', dotCls: 'bg-rose-400' };
       }
       if (a === 'anomaly_high') {
-        return { label: 'Anomalie Haute', cls: 'bg-sky-500/20 text-sky-200 border-sky-400/40' };
+        return { label: 'Anomalie Haute', textCls: 'text-sky-300', dotCls: 'bg-sky-400' };
       }
-      return { label: 'Vigilance', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40' };
+      return { label: 'Vigilance', textCls: 'text-amber-300', dotCls: 'bg-amber-400' };
     }, [series?.stats.latest_anomaly]);
 
     return (
       <div className="space-y-3" data-testid="multidate-series-panel">
         {/* Controls Card */}
-        <div className="spatial-card rounded-2xl p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <MorphIcon icon={CalendarRange} size={15} className="text-sky-400 shrink-0" reducedMotion="user" />
-              <div className="min-w-0">
-                <h3 className="text-xs font-bold text-white truncate">
-                  Séries STAC &amp; Anomalies Z-score
-                </h3>
-                <p className="text-[10px] font-mono text-slate-400 truncate">
-                  {targetCoords.name || `${targetCoords.lat.toFixed(4)}, ${targetCoords.lon.toFixed(4)}`}
-                </p>
+        <div className="orbis-section overflow-hidden">
+          <div className="p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <MorphIcon icon={CalendarRange} size={15} className="text-sky-400 shrink-0" reducedMotion="user" />
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-white truncate">
+                    Séries STAC &amp; Anomalies Z-score
+                  </h3>
+                  <p
+                    className={`text-[10.5px] text-slate-400 truncate ${
+                      targetCoords.name ? '' : 'font-mono tabular-nums'
+                    }`}
+                  >
+                    {targetCoords.name || `${targetCoords.lat.toFixed(4)}, ${targetCoords.lon.toFixed(4)}`}
+                  </p>
+                </div>
               </div>
+              {series && (
+                <Button
+                  type="button"
+                  variant="glass"
+                  size="sm"
+                  loading={loading}
+                  onClick={() => void runQuery()}
+                  icon={<MorphIcon icon={RefreshCw} size={12} reducedMotion="user" />}
+                  className="aq-glisse-btn shrink-0"
+                >
+                  Actualiser
+                </Button>
+              )}
             </div>
-            {series && (
+
+            {/* Index & Horizon selectors */}
+            <div className="grid grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="text-[10px] font-medium text-slate-400 block">Indice</span>
+                <select
+                  aria-label="Indice spectral de la série temporelle"
+                  value={indexCode}
+                  onChange={(e) => setIndexCode(e.target.value)}
+                  className="w-full h-8 px-2 rounded-lg bg-white/[0.04] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-400/60"
+                >
+                  {Array.from(new Set([activeSpectralIndex, ...QUICK_INDICES].filter(Boolean))).map((code) => (
+                    <option key={code} value={code} className="bg-slate-900 text-white">
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[10px] font-medium text-slate-400 block">Horizon</span>
+                <select
+                  aria-label="Horizon temporel en mois"
+                  value={months}
+                  onChange={(e) => setMonths(Number(e.target.value))}
+                  className="w-full h-8 px-2 rounded-lg bg-white/[0.04] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-400/60"
+                >
+                  <option value={6} className="bg-slate-900 text-white">6 mois</option>
+                  <option value={12} className="bg-slate-900 text-white">12 mois</option>
+                  <option value={24} className="bg-slate-900 text-white">24 mois</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[10px] font-medium text-slate-400 block">Nuages max</span>
+                <select
+                  aria-label="Couverture nuageuse maximale"
+                  value={maxCloud}
+                  onChange={(e) => setMaxCloud(Number(e.target.value))}
+                  className="w-full h-8 px-2 rounded-lg bg-white/[0.04] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-400/60"
+                >
+                  <option value={15} className="bg-slate-900 text-white">≤ 15%</option>
+                  <option value={35} className="bg-slate-900 text-white">≤ 35%</option>
+                  <option value={60} className="bg-slate-900 text-white">≤ 60%</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          {!loading && !series && !error && (
+            <div className="orbis-inset-strip border-t border-white/[0.07] p-3.5 space-y-2.5">
+              <p className="text-[11.5px] text-slate-300 leading-relaxed">
+                Lancez une extraction multi-dates sur <strong className="text-white">{indexCode}</strong> pour détecter les anomalies saisonnières (Z-score) et comparer deux dates Avant / Après sur la carte.
+              </p>
               <Button
                 type="button"
                 variant="glass"
+                tint="#38bdf8"
                 size="sm"
-                loading={loading}
                 onClick={() => void runQuery()}
                 icon={<MorphIcon icon={RefreshCw} size={12} reducedMotion="user" />}
-                className="aq-glisse-btn shrink-0"
+                className="aq-glisse-btn w-full"
               >
-                Actualiser
+                Extraire {months} mois de scènes STAC
               </Button>
-            )}
-          </div>
-
-          {/* Index & Horizon selectors */}
-          <div className="grid grid-cols-3 gap-2">
-            <label className="space-y-1">
-              <span className="text-[10px] font-medium text-slate-400 block">Indice</span>
-              <select
-                aria-label="Indice spectral de la série temporelle"
-                value={indexCode}
-                onChange={(e) => setIndexCode(e.target.value)}
-                className="w-full h-8 px-2 rounded-lg bg-slate-900/80 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400"
-              >
-                {Array.from(new Set([activeSpectralIndex, ...QUICK_INDICES].filter(Boolean))).map((code) => (
-                  <option key={code} value={code}>
-                    {code}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-[10px] font-medium text-slate-400 block">Horizon</span>
-              <select
-                aria-label="Horizon temporel en mois"
-                value={months}
-                onChange={(e) => setMonths(Number(e.target.value))}
-                className="w-full h-8 px-2 rounded-lg bg-slate-900/80 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400"
-              >
-                <option value={6}>6 mois</option>
-                <option value={12}>12 mois</option>
-                <option value={24}>24 mois</option>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-[10px] font-medium text-slate-400 block">Nuages max</span>
-              <select
-                aria-label="Couverture nuageuse maximale"
-                value={maxCloud}
-                onChange={(e) => setMaxCloud(Number(e.target.value))}
-                className="w-full h-8 px-2 rounded-lg bg-slate-900/80 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400"
-              >
-                <option value={15}>≤ 15%</option>
-                <option value={35}>≤ 35%</option>
-                <option value={60}>≤ 60%</option>
-              </select>
-            </label>
-          </div>
+            </div>
+          )}
         </div>
 
         {error && (
-          <div className="spatial-card rounded-2xl p-3 border border-rose-500/35 bg-rose-500/10 text-xs text-rose-200 flex items-start gap-2">
+          <div className="orbis-section p-3 border-rose-500/30 bg-rose-500/10 text-xs text-rose-200 flex items-start gap-2">
             <MorphIcon icon={AlertTriangle} size={14} className="text-rose-400 shrink-0 mt-0.5" reducedMotion="user" />
             <span>{error}</span>
           </div>
         )}
 
         {loading && !series && (
-          <div className="spatial-card rounded-2xl p-5 flex items-center justify-center gap-2.5 text-xs text-sky-200">
+          <div className="orbis-section p-5 flex items-center justify-center gap-2.5 text-xs text-sky-200">
             <Spinner size="sm" className="text-sky-400" />
             <span>Échantillonnage des scènes STAC réelles &amp; baseline NASA POWER...</span>
-          </div>
-        )}
-
-        {!loading && !series && !error && (
-          <div className="spatial-card rounded-2xl p-4 text-center space-y-3">
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Lancez une extraction multi-dates sur <strong className="text-white">{indexCode}</strong> pour détecter les anomalies saisonnières (Z-score) et comparer deux dates Avant / Après sur la carte.
-            </p>
-            <Button
-              type="button"
-              variant="glass"
-              tint="#38bdf8"
-              size="sm"
-              onClick={() => void runQuery()}
-              icon={<MorphIcon icon={RefreshCw} size={12} reducedMotion="user" />}
-              className="aq-glisse-btn"
-            >
-              Extraire {months} mois de scènes STAC
-            </Button>
           </div>
         )}
 
         {series && (
           <>
             {/* KPI Summary Grid */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="spatial-card rounded-xl p-2.5 space-y-1">
+            <div className="orbis-hairline-grid grid-cols-2">
+              <div className="orbis-cell p-3 space-y-1">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] text-slate-400">Dernier Z-score</span>
-                  <span className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full border ${anomalyBadge.cls}`}>
-                    {anomalyBadge.label}
+                  <span className={`inline-flex items-center gap-1 text-[9.5px] font-semibold ${anomalyBadge.textCls}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${anomalyBadge.dotCls}`} />
+                    <span>{anomalyBadge.label}</span>
                   </span>
                 </div>
                 <p className="text-base font-bold font-mono tabular-nums text-white">
@@ -275,12 +282,12 @@ export const MultiDateSeriesPanel: React.FC<Props> = React.memo(
                     ? `${series.stats.latest_z_score > 0 ? '+' : ''}${series.stats.latest_z_score.toFixed(2)}σ`
                     : '—'}
                 </p>
-                <p className="text-[10px] text-slate-400 font-mono truncate">
+                <p className="text-[10px] text-slate-400 font-mono truncate tabular-nums">
                   Val: {series.stats.latest_value?.toFixed(3) ?? '—'} · Moy: {series.stats.mean?.toFixed(3) ?? '—'}
                 </p>
               </div>
 
-              <div className="spatial-card rounded-xl p-2.5 space-y-1">
+              <div className="orbis-cell p-3 space-y-1">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] text-slate-400">Tendance / an</span>
                   <MorphIcon
@@ -295,14 +302,14 @@ export const MultiDateSeriesPanel: React.FC<Props> = React.memo(
                     ? `${series.stats.trend_per_year >= 0 ? '+' : ''}${series.stats.trend_per_year.toFixed(3)}`
                     : '—'}
                 </p>
-                <p className="text-[10px] text-slate-400 font-mono truncate">
+                <p className="text-[10px] text-slate-400 font-mono truncate tabular-nums">
                   {series.stats.count} scènes · {series.stats.anomaly_count} anomalie(s)
                 </p>
               </div>
             </div>
 
             {/* Multi-date STAC + NASA POWER Chart */}
-            <div className="spatial-card rounded-2xl p-3 space-y-2.5">
+            <div className="orbis-section p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h4 className="text-[11px] font-semibold text-white">
@@ -397,69 +404,73 @@ export const MultiDateSeriesPanel: React.FC<Props> = React.memo(
 
             {/* Bi-Date Before / After Map Comparator */}
             {series.points.length >= 2 && (
-              <div className="spatial-card rounded-2xl p-3.5 space-y-2.5 border border-sky-400/25">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <MorphIcon icon={Columns2} size={14} className="text-emerald-400" reducedMotion="user" />
-                    <h4 className="text-xs font-bold text-white">Comparateur Bi-Date Avant / Après</h4>
+              <div className="orbis-section overflow-hidden">
+                <div className="p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MorphIcon icon={Columns2} size={14} className="text-sky-400" reducedMotion="user" />
+                      <h4 className="text-xs font-bold text-white">Comparateur Bi-Date Avant / Après</h4>
+                    </div>
+                    {biDateCompare && (
+                      <button
+                        type="button"
+                        onClick={() => onActivateBiDateCompare(null)}
+                        className="text-[10px] text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
+                      >
+                        <MorphIcon icon={X} size={11} reducedMotion="user" />
+                        <span>Quitter</span>
+                      </button>
+                    )}
                   </div>
-                  {biDateCompare && (
-                    <button
-                      type="button"
-                      onClick={() => onActivateBiDateCompare(null)}
-                      className="text-[10px] text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
-                    >
-                      <MorphIcon icon={X} size={11} reducedMotion="user" />
-                      <span>Quitter</span>
-                    </button>
-                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-sky-300 font-medium block">Avant (Gauche)</span>
+                      <select
+                        aria-label="Date Avant pour comparaison bi-date"
+                        value={beforeDate}
+                        onChange={(e) => setBeforeDate(e.target.value)}
+                        className="w-full h-8 px-2 rounded-lg bg-white/[0.04] border border-white/[0.09] text-[11px] font-mono text-white focus:outline-none focus:border-sky-400/60"
+                      >
+                        {series.points.map((pt) => (
+                          <option key={`before-${pt.date}`} value={pt.date} className="bg-slate-900 text-white">
+                            {pt.date} ({pt.value.toFixed(2)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-emerald-300 font-medium block">Après (Droite)</span>
+                      <select
+                        aria-label="Date Après pour comparaison bi-date"
+                        value={afterDate}
+                        onChange={(e) => setAfterDate(e.target.value)}
+                        className="w-full h-8 px-2 rounded-lg bg-white/[0.04] border border-white/[0.09] text-[11px] font-mono text-white focus:outline-none focus:border-sky-400/60"
+                      >
+                        {series.points.map((pt) => (
+                          <option key={`after-${pt.date}`} value={pt.date} className="bg-slate-900 text-white">
+                            {pt.date} ({pt.value.toFixed(2)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="text-[10px] text-sky-300 font-medium block">Avant (Gauche)</span>
-                    <select
-                      aria-label="Date Avant pour comparaison bi-date"
-                      value={beforeDate}
-                      onChange={(e) => setBeforeDate(e.target.value)}
-                      className="w-full h-8 px-2 rounded-lg bg-slate-900/80 border border-white/15 text-[11px] font-mono text-white"
-                    >
-                      {series.points.map((pt) => (
-                        <option key={`before-${pt.date}`} value={pt.date}>
-                          {pt.date} ({pt.value.toFixed(2)})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[10px] text-emerald-300 font-medium block">Après (Droite)</span>
-                    <select
-                      aria-label="Date Après pour comparaison bi-date"
-                      value={afterDate}
-                      onChange={(e) => setAfterDate(e.target.value)}
-                      className="w-full h-8 px-2 rounded-lg bg-slate-900/80 border border-white/15 text-[11px] font-mono text-white"
-                    >
-                      {series.points.map((pt) => (
-                        <option key={`after-${pt.date}`} value={pt.date}>
-                          {pt.date} ({pt.value.toFixed(2)})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                <div className="orbis-inset-strip border-t border-white/[0.07] px-3.5 py-2.5">
+                  <Button
+                    type="button"
+                    variant="glass"
+                    tint="#38bdf8"
+                    size="sm"
+                    disabled={!beforeDate || !afterDate || beforeDate === afterDate}
+                    onClick={handleLaunchBiDate}
+                    icon={<MorphIcon icon={Columns2} size={13} reducedMotion="user" />}
+                    className="aq-glisse-btn w-full"
+                  >
+                    Comparer Avant / Après sur la carte
+                  </Button>
                 </div>
-
-                <Button
-                  type="button"
-                  variant="filled"
-                  tint="#059669"
-                  size="sm"
-                  disabled={!beforeDate || !afterDate || beforeDate === afterDate}
-                  onClick={handleLaunchBiDate}
-                  icon={<MorphIcon icon={Columns2} size={13} reducedMotion="user" />}
-                  className="aq-glisse-btn w-full"
-                >
-                  Comparer Avant / Après sur la carte
-                </Button>
               </div>
             )}
           </>

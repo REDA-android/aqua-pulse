@@ -855,6 +855,102 @@ export async function generateVectorDiagram(params: {
   );
 }
 
+export interface OsintQuakePoint {
+  id: string;
+  lat: number;
+  lon: number;
+  magnitude: number;
+  depthKm: number;
+  place: string;
+  timeMs: number;
+}
 
+export interface OsintSatellitePoint {
+  id: string;
+  name: string;
+  category: 'station' | 'earth-obs' | 'weather';
+  lat: number;
+  lon: number;
+  altitudeKm: number;
+  velocityKmh: number;
+  inclinationDeg: number;
+  orbitTrack: Array<[number, number, number]>;
+}
 
+export interface OsintAircraftPoint {
+  icao24: string;
+  callsign: string;
+  lat: number;
+  lon: number;
+  altitudeM: number;
+  velocityMs: number;
+  headingDeg: number;
+}
 
+export interface OsintFeedData {
+  timestamp: string;
+  center: { lat: number; lon: number };
+  quakes: OsintQuakePoint[];
+  satellites: OsintSatellitePoint[];
+  aircraft: OsintAircraftPoint[];
+  sources: {
+    usgs: 'live' | 'unavailable';
+    satellites: 'live' | 'unavailable';
+    opensky: 'live' | 'unavailable';
+  };
+}
+
+export async function fetchOsintFeed(lat: number, lon: number): Promise<OsintFeedData> {
+  const res = await fetch(
+    `/api/osint/feed?lat=${encodeURIComponent(lat.toFixed(3))}&lon=${encodeURIComponent(lon.toFixed(3))}`
+  );
+  return parseJsonResponse<OsintFeedData>(res, 'Flux OSINT GodsEye indisponible');
+}
+
+export interface OsmUrbanSceneData {
+  origin: { lat: number; lon: number };
+  radiusM: number;
+  source: 'overpass-live' | 'overpass-empty' | 'overpass-unavailable';
+  buildings: Array<{
+    id: string;
+    name?: string;
+    buildingType: string;
+    heightM: number;
+    levels: number;
+    roofShape: 'flat' | 'gabled' | 'pyramidal' | 'dome';
+    color?: string;
+    footprint: Array<[number, number]>;
+    centroid: [number, number];
+  }>;
+  roads: Array<{
+    id: string;
+    highway: string;
+    widthM: number;
+    points: Array<[number, number]>;
+  }>;
+  areas: Array<{
+    id: string;
+    kind: 'park' | 'water';
+    ring: Array<[number, number]>;
+  }>;
+  trees: Array<{
+    id: string;
+    x: number;
+    z: number;
+    heightM: number;
+  }>;
+  fetchedAt: string;
+}
+
+export async function fetchOsmUrbanScene(
+  lat: number,
+  lon: number,
+  radiusM = 280
+): Promise<OsmUrbanSceneData> {
+  const res = await fetch(
+    `/api/urban/osm?lat=${encodeURIComponent(lat.toFixed(5))}&lon=${encodeURIComponent(
+      lon.toFixed(5)
+    )}&radius=${encodeURIComponent(String(Math.round(radiusM)))}`
+  );
+  return parseJsonResponse<OsmUrbanSceneData>(res, 'Données urbaines OSM 3D indisponibles');
+}

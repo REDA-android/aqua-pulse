@@ -197,7 +197,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
       <div className="space-y-3">
         {/* Clean 3-tab sub-navigation */}
         <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#050811] border border-white/[0.08]"
+          className="orbis-section !rounded-xl grid grid-cols-3 gap-1 p-1"
           role="tablist"
           aria-label="Outils chémoinformatiques"
         >
@@ -206,13 +206,13 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
             role="tab"
             aria-selected={subMode === 'molecules'}
             onClick={() => setSubMode('molecules')}
-            className={`h-9 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
               subMode === 'molecules'
-                ? 'bg-sky-400/20 text-sky-200 border border-sky-400/35'
+                ? 'bg-white/[0.1] text-sky-300'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Atom size={13} />
+            <Atom size={12} />
             <span>ChEMBL / Core</span>
           </button>
           <button
@@ -220,13 +220,13 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
             role="tab"
             aria-selected={subMode === 'adducts'}
             onClick={() => setSubMode('adducts')}
-            className={`h-9 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
               subMode === 'adducts'
-                ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/35'
+                ? 'bg-white/[0.1] text-emerald-300'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Scale size={13} />
+            <Scale size={12} />
             <span>Adduits & MS</span>
           </button>
           <button
@@ -234,13 +234,13 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
             role="tab"
             aria-selected={subMode === 'workflows'}
             onClick={() => setSubMode('workflows')}
-            className={`h-9 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
               subMode === 'workflows'
-                ? 'bg-indigo-400/20 text-indigo-200 border border-indigo-400/35'
+                ? 'bg-white/[0.1] text-indigo-300'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <FlaskConical size={13} />
+            <FlaskConical size={12} />
             <span>Modèles IA</span>
           </button>
         </div>
@@ -253,11 +253,11 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                 e.preventDefault();
                 void handleSearchChem();
               }}
-              className="spatial-card rounded-2xl p-3 space-y-2.5"
+              className="orbis-section p-3.5 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-white">ChEMBL & PubChem PUG REST</h3>
-                <span className="text-[10px] font-mono text-slate-400">Live API</span>
+                <span className="text-[10px] font-mono text-slate-500">Live API</span>
               </div>
               <div className="flex gap-2">
                 <input
@@ -298,120 +298,122 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
               </p>
             )}
 
-            <div className="space-y-2">
-              {chemResults.map((mol) => (
-                <article
-                  key={`${mol.source}-${mol.id}`}
-                  className="spatial-card rounded-xl p-3 space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-[10.5px] font-mono text-sky-300">
-                        {mol.source.toUpperCase()} · {mol.id}
-                        {mol.formula ? ` · ${mol.formula}` : ''}
+            {chemResults.length > 0 && (
+              <div className="orbis-section divide-y divide-white/[0.07] overflow-hidden">
+                {chemResults.map((mol) => (
+                  <article
+                    key={`${mol.source}-${mol.id}`}
+                    className="p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-mono text-sky-300">
+                          {mol.source.toUpperCase()} · {mol.id}
+                          {mol.formula ? ` · ${mol.formula}` : ''}
+                        </p>
+                        <h4 className="text-xs font-bold text-white leading-snug mt-0.5 break-words">
+                          {mol.name}
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleCurateMolecule(mol)}
+                          title="Enregistrer dans le Curateur"
+                          className={`h-8 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                            savedIds[mol.id]
+                              ? 'text-emerald-300'
+                              : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                          }`}
+                        >
+                          {savedIds[mol.id] ? <Check size={12} /> : <BookmarkPlus size={12} />}
+                          <span>{savedIds[mol.id] ? 'Sauvé' : 'Curateur'}</span>
+                        </button>
+                        <a
+                          href={mol.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Ouvrir ${mol.name}`}
+                          className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-sky-300"
+                        >
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    </div>
+
+                    {/* Numeric physicochemical descriptors (hairline strip) */}
+                    <div className="grid grid-cols-3 divide-x divide-white/[0.07] border-y border-white/[0.07] py-1.5 text-[10.5px] font-mono tabular-nums">
+                      <div className="pr-2">
+                        <span className="text-slate-500 block text-[9.5px]">MW</span>
+                        <span className="text-white">{mol.molecularWeight ?? '—'}</span>
+                      </div>
+                      <div className="px-2">
+                        <span className="text-slate-500 block text-[9.5px]">LogP / TPSA</span>
+                        <span className="text-white">
+                          {mol.alogp ?? '—'} / {mol.tpsa ?? '—'}
+                        </span>
+                      </div>
+                      <div className="pl-2">
+                        <span className="text-slate-500 block text-[9.5px]">HBD·HBA / Ro5</span>
+                        <span className="text-emerald-300">
+                          {mol.hbd ?? '—'}·{mol.hba ?? '—'} / {mol.ro5Violations ?? '0'}v
+                        </span>
+                      </div>
+                    </div>
+
+                    {mol.smiles && (
+                      <p className="text-[10px] font-mono text-slate-400 break-all">
+                        SMILES: {mol.smiles}
                       </p>
-                      <h4 className="text-xs font-bold text-white leading-snug mt-0.5 break-words">
-                        {mol.name}
-                      </h4>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleCurateMolecule(mol)}
-                        title="Enregistrer dans le Curateur"
-                        className={`h-8 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 border transition-colors ${
-                          savedIds[mol.id]
-                            ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/40'
-                            : 'bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 border-white/10'
-                        }`}
-                      >
-                        {savedIds[mol.id] ? <Check size={12} /> : <BookmarkPlus size={12} />}
-                        <span>{savedIds[mol.id] ? 'Sauvé' : 'Curateur'}</span>
-                      </button>
-                      <a
-                        href={mol.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Ouvrir ${mol.name}`}
-                        className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-sky-300"
-                      >
-                        <ExternalLink size={12} />
-                      </a>
-                    </div>
-                  </div>
+                    )}
 
-                  {/* Numeric physicochemical descriptors (clean tabular-nums) */}
-                  <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-mono tabular-nums bg-[#050811] border border-white/[0.06] rounded-lg p-2">
-                    <div>
-                      <span className="text-slate-500 block">MW</span>
-                      <span className="text-white">{mol.molecularWeight ?? '—'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">LogP / TPSA</span>
-                      <span className="text-white">
-                        {mol.alogp ?? '—'} / {mol.tpsa ?? '—'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">HBD·HBA / Ro5</span>
-                      <span className="text-emerald-300">
-                        {mol.hbd ?? '—'}·{mol.hba ?? '—'} / {mol.ro5Violations ?? '0'}v
-                      </span>
-                    </div>
-                  </div>
-
-                  {mol.smiles && (
-                    <p className="text-[10px] font-mono text-slate-400 break-all bg-[#050811]/70 px-2 py-1 rounded border border-white/[0.05]">
-                      SMILES: {mol.smiles}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {mol.formula && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5 text-[10.5px] font-medium">
+                      {mol.formula && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormulaInput(mol.formula!);
+                            setMassInput('');
+                            setSubMode('adducts');
+                          }}
+                          className="text-emerald-300 hover:text-emerald-200"
+                        >
+                          Calculer Adduits MS
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
-                          setFormulaInput(mol.formula!);
-                          setMassInput('');
-                          setSubMode('adducts');
+                          setWfQuery(mol.name);
+                          setWfSmiles(mol.smiles || '');
+                          setSubMode('workflows');
                         }}
-                        className="h-7 px-2 rounded-lg bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/30 text-[10.5px] font-medium text-emerald-200"
+                        className="text-indigo-300 hover:text-indigo-200"
                       >
-                        Calculer Adduits MS
+                        Analyser ADMET / Cofolding
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWfQuery(mol.name);
-                        setWfSmiles(mol.smiles || '');
-                        setSubMode('workflows');
-                      }}
-                      className="h-7 px-2 rounded-lg bg-indigo-400/15 hover:bg-indigo-400/25 border border-indigo-400/30 text-[10.5px] font-medium text-indigo-200"
-                    >
-                      Analyser ADMET / Cofolding
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleRunSpectralNameSearch(mol.name)}
-                      className="h-7 px-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[10.5px] font-medium text-slate-200"
-                    >
-                      Spectres MassBank
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRunSpectralNameSearch(mol.name)}
+                        className="text-sky-300 hover:text-sky-200"
+                      >
+                        Spectres MassBank
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         {/* 2. Adduct Mass Calculator & MassBank/GNPS Spectral Matching */}
         {subMode === 'adducts' && (
           <div className="space-y-3">
-            <form onSubmit={handleComputeAdducts} className="spatial-card rounded-2xl p-3 space-y-2.5">
+            <form onSubmit={handleComputeAdducts} className="orbis-section p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-white">Masse Exacte, Adduits ESI & MassBank</h3>
-                <span className="text-[10px] font-mono text-emerald-300">IUPAC Monoisotopique</span>
+                <span className="text-[10px] font-mono text-slate-400">IUPAC</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -484,83 +486,87 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
             )}
 
             {adductResult && (
-              <div className="spatial-card rounded-2xl p-3 space-y-2.5">
-                <div className="grid grid-cols-3 gap-2 bg-[#050811] border border-white/[0.06] rounded-xl p-2.5 text-[11px] font-mono tabular-nums">
-                  <div>
+              <div className="orbis-section overflow-hidden">
+                <div className="grid grid-cols-3 divide-x divide-white/[0.07] border-b border-white/[0.07] text-[11px] font-mono tabular-nums">
+                  <div className="p-2.5">
                     <span className="text-slate-500 block text-[10px]">Masse exacte</span>
                     <strong className="text-emerald-300">{adductResult.exactMassDa} Da</strong>
                   </div>
-                  <div>
+                  <div className="p-2.5">
                     <span className="text-slate-500 block text-[10px]">Hill / Nominal</span>
                     <strong className="text-white">
                       {adductResult.normalizedFormula} · {adductResult.nominalMass}
                     </strong>
                   </div>
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">Insaturations (DBE)</span>
+                  <div className="p-2.5">
+                    <span className="text-slate-500 block text-[10px]">DBE</span>
                     <strong className="text-sky-300">
                       {adductResult.dbe !== null ? adductResult.dbe : '—'}
                     </strong>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[10.5px]">
-                  {(['all', 'positive', 'negative'] as const).map((pol) => (
-                    <button
-                      key={pol}
-                      type="button"
-                      onClick={() => setPolarityFilter(pol)}
-                      className={`h-7 px-2.5 rounded-lg font-mono border transition-colors ${
-                        polarityFilter === pol
-                          ? 'bg-sky-400/20 text-sky-200 border-sky-400/40'
-                          : 'bg-white/[0.04] text-slate-400 border-white/[0.08]'
-                      }`}
-                    >
-                      {pol === 'all' ? 'Tous (14)' : pol === 'positive' ? 'ESI+' : 'ESI-'}
-                    </button>
-                  ))}
-                </div>
+                <div className="p-3 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[10.5px]">
+                    {(['all', 'positive', 'negative'] as const).map((pol) => (
+                      <button
+                        key={pol}
+                        type="button"
+                        onClick={() => setPolarityFilter(pol)}
+                        className={`h-7 px-2.5 rounded-lg font-mono transition-colors ${
+                          polarityFilter === pol
+                            ? 'bg-white/[0.1] text-sky-300'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {pol === 'all' ? 'Tous (14)' : pol === 'positive' ? 'ESI+' : 'ESI-'}
+                      </button>
+                    ))}
+                  </div>
 
-                <div className="divide-y divide-white/[0.06] max-h-64 overflow-y-auto scroller">
-                  {visibleAdducts.map((a) => (
-                    <div
-                      key={a.ion}
-                      className="py-1.5 flex items-center justify-between gap-2 text-xs font-mono tabular-nums"
-                    >
-                      <div className="min-w-0">
-                        <span
-                          className={
-                            a.polarity === 'positive'
-                              ? 'text-sky-300 font-semibold'
-                              : 'text-amber-300 font-semibold'
-                          }
-                        >
-                          {a.ion}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-sans ml-2">
-                          {a.formulaNote}
-                        </span>
+                  <div className="divide-y divide-white/[0.06] max-h-64 overflow-y-auto scroller">
+                    {visibleAdducts.map((a) => (
+                      <div
+                        key={a.ion}
+                        className="py-1.5 flex items-center justify-between gap-2 text-xs font-mono tabular-nums"
+                      >
+                        <div className="min-w-0">
+                          <span
+                            className={
+                              a.polarity === 'positive'
+                                ? 'text-sky-300 font-semibold'
+                                : 'text-amber-300 font-semibold'
+                            }
+                          >
+                            {a.ion}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-sans ml-2">
+                            {a.formulaNote}
+                          </span>
+                        </div>
+                        <span className="text-white font-semibold shrink-0">{a.mz.toFixed(4)}</span>
                       </div>
-                      <span className="text-white font-semibold shrink-0">{a.mz.toFixed(4)}</span>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
 
             {spectralExtra.length > 0 && (
-              <div className="spatial-card rounded-2xl p-3 space-y-2">
-                <h4 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-                  Correspondances MassBank / Isobares ({spectralExtra.length})
-                </h4>
-                <div className="space-y-1.5 max-h-56 overflow-y-auto scroller">
+              <div className="orbis-section overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-white/[0.07]">
+                  <h4 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                    Correspondances MassBank / Isobares ({spectralExtra.length})
+                  </h4>
+                </div>
+                <div className="divide-y divide-white/[0.07] max-h-56 overflow-y-auto scroller">
                   {spectralExtra.map((m) => (
                     <a
                       key={m.id}
                       href={m.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block p-2 rounded-xl bg-[#050811]/80 hover:bg-sky-400/10 border border-white/[0.07] transition-colors"
+                      className="block px-3.5 py-2 hover:bg-white/[0.03] transition-colors"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-medium text-white truncate">{m.title}</span>
@@ -583,25 +589,27 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
         {/* 3. Cheminformatics AI Workflows (Cofolding, Core, ML, Physics, Reactions, MAGMa) */}
         {subMode === 'workflows' && (
           <div className="space-y-3">
-            <form onSubmit={handleRunWorkflow} className="spatial-card rounded-2xl p-3 space-y-2.5">
+            <form onSubmit={handleRunWorkflow} className="orbis-section p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-white">Assistant Chémoinformatique Gemini 4</h3>
-                <span className="text-[10px] font-mono text-indigo-300">Ancré ChEMBL / PubChem</span>
+                <span className="text-[10px] font-mono text-slate-500">ChEMBL / PubChem</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="orbis-hairline-grid grid-cols-2 !rounded-xl">
                 {WORKFLOW_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setWfType(opt.id)}
-                    className={`p-2 rounded-xl text-left border transition-colors ${
+                    className={`orbis-cell p-2 text-left transition-colors ${
                       wfType === opt.id
-                        ? 'bg-indigo-400/20 border-indigo-400/50 text-white'
-                        : 'bg-[#050811] border-white/[0.08] text-slate-300 hover:border-white/20'
+                        ? 'bg-indigo-500/15 text-white'
+                        : 'text-slate-300 hover:bg-white/[0.03]'
                     }`}
                   >
-                    <span className="text-[11px] font-semibold block">{opt.label}</span>
+                    <span className={`text-[11px] font-semibold block ${wfType === opt.id ? 'text-indigo-200' : ''}`}>
+                      {opt.label}
+                    </span>
                     <span className="text-[9.5px] text-slate-400 line-clamp-1">{opt.desc}</span>
                   </button>
                 ))}
@@ -612,7 +620,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                 value={wfQuery}
                 onChange={(e) => setWfQuery(e.target.value)}
                 placeholder="Composé, formule ou réaction (ex: Atrazine degradation pathway)..."
-                className="w-full h-9 px-3 rounded-xl bg-[#050811] border border-white/10 text-xs text-white placeholder-slate-500 focus:border-indigo-400/60 focus:outline-none"
+                className="w-full h-9 px-3 rounded-xl bg-[#050811]/80 border border-white/10 text-xs text-white placeholder-slate-500 focus:border-indigo-400/60 focus:outline-none"
               />
 
               <input
@@ -620,7 +628,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                 value={wfSmiles}
                 onChange={(e) => setWfSmiles(e.target.value)}
                 placeholder="SMILES optionnel (ex: CCNC1=NC(=NC(=N1)Cl)NC(C)C)"
-                className="w-full h-8 px-3 rounded-xl bg-[#050811] border border-white/10 text-[11px] font-mono text-white placeholder-slate-500 focus:outline-none"
+                className="w-full h-8 px-3 rounded-xl bg-[#050811]/80 border border-white/10 text-[11px] font-mono text-white placeholder-slate-500 focus:outline-none"
               />
 
               {wfType === 'cofolding' && (
@@ -629,7 +637,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                   value={wfTarget}
                   onChange={(e) => setWfTarget(e.target.value)}
                   placeholder="Cible protéique / enzyme (ex: Photosystem II D1, CYP1A2)"
-                  className="w-full h-8 px-3 rounded-xl bg-[#050811] border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none"
+                  className="w-full h-8 px-3 rounded-xl bg-[#050811]/80 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none"
                 />
               )}
 
@@ -639,7 +647,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                   value={wfFragments}
                   onChange={(e) => setWfFragments(e.target.value)}
                   placeholder="Pics fragments MS/MS m/z (ex: 216.10, 174.05, 132.03)"
-                  className="w-full h-8 px-3 rounded-xl bg-[#050811] border border-white/10 text-[11px] font-mono text-white placeholder-slate-500 focus:outline-none"
+                  className="w-full h-8 px-3 rounded-xl bg-[#050811]/80 border border-white/10 text-[11px] font-mono text-white placeholder-slate-500 focus:outline-none"
                 />
               )}
 
@@ -660,7 +668,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
             )}
 
             {wfOutput && (
-              <div className="spatial-card rounded-2xl p-3.5 space-y-3">
+              <div className="orbis-section p-3.5 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="text-[10px] font-mono text-indigo-300">
@@ -672,14 +680,11 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                 <p className="text-xs text-slate-200 leading-relaxed">{wfOutput.summary}</p>
 
                 {wfOutput.descriptors.length > 0 && (
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="orbis-hairline-grid grid-cols-2 !rounded-xl">
                     {wfOutput.descriptors.map((d, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2 rounded-lg bg-[#050811] border border-white/[0.06] text-[11px]"
-                      >
+                      <div key={idx} className="orbis-cell p-2.5 text-[11px]">
                         <span className="text-slate-400 block text-[10px]">{d.label}</span>
-                        <span className="font-mono text-white font-semibold">{d.value}</span>
+                        <span className="font-mono text-white font-semibold tabular-nums">{d.value}</span>
                       </div>
                     ))}
                   </div>
@@ -687,7 +692,7 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
 
                 {wfOutput.stepsOrHypotheses.length > 0 && (
                   <div className="space-y-1">
-                    <span className="text-[10.5px] font-semibold text-sky-300 uppercase tracking-wider">
+                    <span className="text-[10px] font-semibold text-sky-300 uppercase tracking-[0.12em]">
                       Étapes & Hypothèses
                     </span>
                     <ul className="space-y-1 text-[11.5px] text-slate-200 list-disc pl-4">
@@ -699,8 +704,8 @@ export const CheminformaticsPanel: React.FC<Props> = React.memo(
                 )}
 
                 {wfOutput.cautions.length > 0 && (
-                  <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 p-2.5 space-y-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                  <div className="border-l-2 border-amber-400/70 pl-3 py-0.5 space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-amber-300">
                       Limites & Vérifications expérimentales
                     </span>
                     <ul className="space-y-0.5 text-[11px] text-amber-100/90 list-disc pl-4">

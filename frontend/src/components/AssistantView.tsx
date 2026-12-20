@@ -662,20 +662,22 @@ export const AssistantView: React.FC<Props> = React.memo(
         <div
           role="tablist"
           aria-label="Modes de l'Assistant"
-          className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#050811]/90 border border-white/[0.08] shrink-0"
+          className="orbis-section grid grid-cols-4 gap-1 p-1 !rounded-xl shrink-0"
         >
           <button
             type="button"
             role="tab"
             onClick={() => setSubMode('chat')}
             aria-selected={subMode === 'chat'}
-            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1.5 min-w-0 ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
               subMode === 'chat'
-                ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
+                ? 'bg-white/[0.1] text-sky-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={MessageSquare} size={12} reducedMotion="user" />
+            <span className="hidden sm:inline-flex shrink-0">
+              <MorphIcon icon={MessageSquare} size={12} reducedMotion="user" />
+            </span>
             <span className="truncate">{t('assistant.chat')}</span>
           </button>
           <button
@@ -684,13 +686,15 @@ export const AssistantView: React.FC<Props> = React.memo(
             onClick={() => setSubMode('agent')}
             aria-selected={subMode === 'agent'}
             data-testid="assistant-agent-tab"
-            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1.5 min-w-0 ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
               subMode === 'agent'
-                ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/40'
+                ? 'bg-white/[0.1] text-violet-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={Bot} size={12} reducedMotion="user" />
+            <span className="hidden sm:inline-flex shrink-0">
+              <MorphIcon icon={Bot} size={12} reducedMotion="user" />
+            </span>
             <span className="truncate">{t('assistant.agent')}</span>
           </button>
           <button
@@ -700,14 +704,17 @@ export const AssistantView: React.FC<Props> = React.memo(
             aria-selected={subMode === 'brief'}
             aria-label={t('assistant.briefFull')}
             title={t('assistant.briefFull')}
-            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1.5 min-w-0 ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
               subMode === 'brief'
-                ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
+                ? 'bg-white/[0.1] text-emerald-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
-            <span className="truncate">{t('assistant.briefFull')}</span>
+            <span className="hidden sm:inline-flex shrink-0">
+              <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
+            </span>
+            <span className="sm:hidden truncate">{t('assistant.brief')}</span>
+            <span className="hidden sm:inline truncate">{t('assistant.briefFull')}</span>
           </button>
           <button
             type="button"
@@ -715,13 +722,15 @@ export const AssistantView: React.FC<Props> = React.memo(
             onClick={() => setSubMode('history')}
             aria-selected={subMode === 'history'}
             data-testid="desktop-assistant-history-tab"
-            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1.5 min-w-0 ${
+            className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 phi-transition px-1 min-w-0 ${
               subMode === 'history'
-                ? 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40'
+                ? 'bg-white/[0.1] text-amber-300'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MorphIcon icon={History} size={12} reducedMotion="user" />
+            <span className="hidden sm:inline-flex shrink-0">
+              <MorphIcon icon={History} size={12} reducedMotion="user" />
+            </span>
             <span className="truncate">{t('assistant.history')}</span>
           </button>
         </div>
@@ -741,7 +750,7 @@ export const AssistantView: React.FC<Props> = React.memo(
             data-testid="assistant-history-panel"
             className="flex-1 min-h-0 overflow-y-auto scroller pr-0.5 space-y-3"
           >
-            <div className="spatial-card rounded-2xl p-3 space-y-1">
+            <div className="orbis-section p-3.5 space-y-1">
               <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
                 <MorphIcon icon={History} size={13} className="text-amber-300" reducedMotion="user" />
                 <span>{t('assistant.historyTitle')}</span>
@@ -750,7 +759,7 @@ export const AssistantView: React.FC<Props> = React.memo(
             </div>
 
             {!user ? (
-              <div className="spatial-card rounded-2xl p-5 text-center space-y-3">
+              <div className="orbis-section p-5 text-center space-y-3">
                 <p className="text-xs text-slate-300 leading-relaxed">{t('assistant.signInPrompt')}</p>
                 <button
                   type="button"
@@ -764,88 +773,92 @@ export const AssistantView: React.FC<Props> = React.memo(
             ) : (
               <>
                 <div className="space-y-1.5">
-                  <h3 className="text-[10.5px] font-semibold uppercase tracking-wider text-sky-400 px-1">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 px-1">
                     {t('assistant.savedChats')} ({chatSessions.length})
                   </h3>
                   {chatSessions.length === 0 ? (
-                    <p className="text-xs text-slate-400 spatial-card rounded-xl p-3">
+                    <p className="text-xs text-slate-400 orbis-section p-3.5">
                       {t('assistant.noChats')}
                     </p>
                   ) : (
-                    chatSessions.map((session) => (
-                      <div
-                        key={session.id}
-                        className="spatial-card rounded-xl p-2.5 flex items-center gap-2 hover:border-sky-400/35 transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => void handleResumeSession(session)}
-                          disabled={loadingSessionId === session.id}
-                          className="flex-1 min-w-0 text-left space-y-0.5"
+                    <div className="orbis-section divide-y divide-white/[0.07] overflow-hidden">
+                      {chatSessions.map((session) => (
+                        <div
+                          key={session.id}
+                          className="px-3 py-2.5 flex items-center gap-2 hover:bg-white/[0.03] transition-colors"
                         >
-                          <p className="text-xs font-semibold text-white truncate">{session.title}</p>
-                          <p className="text-[10.5px] font-mono text-slate-400 truncate">
-                            {session.lastMode.toUpperCase()}
-                            {session.placeName ? ` · ${session.placeName}` : ''} ·{' '}
-                            {new Date(session.updatedAtMs).toLocaleDateString(
-                              lang === 'en' ? 'en-US' : 'fr-FR'
-                            )}
-                          </p>
-                        </button>
-                        {loadingSessionId === session.id ? (
-                          <MorphIcon
-                            icon={Loader2}
-                            size={14}
-                            className="animate-spin text-sky-400 shrink-0"
-                            reducedMotion="user"
-                          />
-                        ) : (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteSession(session.id)}
-                            aria-label={`Supprimer ${session.title}`}
-                            className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center shrink-0"
+                            onClick={() => void handleResumeSession(session)}
+                            disabled={loadingSessionId === session.id}
+                            className="flex-1 min-w-0 text-left space-y-0.5"
                           >
-                            <MorphIcon icon={Trash2} size={13} reducedMotion="user" />
+                            <p className="text-xs font-semibold text-white truncate">{session.title}</p>
+                            <p className="text-[10.5px] font-mono text-slate-400 truncate">
+                              {session.lastMode.toUpperCase()}
+                              {session.placeName ? ` · ${session.placeName}` : ''} ·{' '}
+                              {new Date(session.updatedAtMs).toLocaleDateString(
+                                lang === 'en' ? 'en-US' : 'fr-FR'
+                              )}
+                            </p>
                           </button>
-                        )}
-                      </div>
-                    ))
+                          {loadingSessionId === session.id ? (
+                            <MorphIcon
+                              icon={Loader2}
+                              size={14}
+                              className="animate-spin text-sky-400 shrink-0"
+                              reducedMotion="user"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteSession(session.id)}
+                              aria-label={`Supprimer ${session.title}`}
+                              className="w-8 h-8 rounded-lg text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 flex items-center justify-center shrink-0 transition-colors"
+                            >
+                              <MorphIcon icon={Trash2} size={13} reducedMotion="user" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
 
                 <div className="space-y-1.5 pt-1">
-                  <h3 className="text-[10.5px] font-semibold uppercase tracking-wider text-emerald-400 px-1">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 px-1">
                     {t('assistant.savedZones')} ({savedAnalyses.length})
                   </h3>
                   {savedAnalyses.length === 0 ? (
-                    <p className="text-xs text-slate-400 spatial-card rounded-xl p-3">
+                    <p className="text-xs text-slate-400 orbis-section p-3.5">
                       {t('assistant.noZones')}
                     </p>
                   ) : (
-                    savedAnalyses.map((zone) => (
-                      <button
-                        key={zone.id}
-                        type="button"
-                        onClick={() =>
-                          onSelectSavedZone?.(zone.latitude, zone.longitude, zone.placeName)
-                        }
-                        className="w-full spatial-card rounded-xl p-2.5 text-left flex items-center justify-between gap-2 hover:border-emerald-400/40 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">
-                            {zone.placeName}
-                          </p>
-                          <p className="text-[10.5px] font-mono text-slate-400">
-                            {zone.latitude.toFixed(3)}, {zone.longitude.toFixed(3)} ·{' '}
-                            {zone.spectralIndex}
-                          </p>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] text-xs font-mono font-bold text-sky-300 shrink-0 tabular-nums">
-                          {zone.riskScore}/100
-                        </span>
-                      </button>
-                    ))
+                    <div className="orbis-section divide-y divide-white/[0.07] overflow-hidden">
+                      {savedAnalyses.map((zone) => (
+                        <button
+                          key={zone.id}
+                          type="button"
+                          onClick={() =>
+                            onSelectSavedZone?.(zone.latitude, zone.longitude, zone.placeName)
+                          }
+                          className="w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 hover:bg-white/[0.03] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">
+                              {zone.placeName}
+                            </p>
+                            <p className="text-[10.5px] font-mono text-slate-400">
+                              {zone.latitude.toFixed(3)}, {zone.longitude.toFixed(3)} ·{' '}
+                              {zone.spectralIndex}
+                            </p>
+                          </div>
+                          <span className="text-xs font-mono font-bold text-sky-300 shrink-0 tabular-nums">
+                            {zone.riskScore}/100
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               </>
@@ -878,12 +891,12 @@ export const AssistantView: React.FC<Props> = React.memo(
             {/* Scrollable Multi-Turn Conversation Thread — stretches to fill Dock height */}
             <div
               ref={threadContainerRef}
-              className="spatial-card rounded-2xl p-3.5 flex-1 min-h-0 overflow-y-auto scroller flex flex-col gap-3"
+              className="orbis-section p-3.5 flex-1 min-h-0 overflow-y-auto scroller flex flex-col gap-3"
               aria-live="polite"
             >
               {messages.length === 0 && !voiceOpen ? (
                 <div className="my-auto space-y-4 py-2">
-                  <div className="space-y-1.5">
+                  <div className="space-y-1">
                     <p className="text-[13.5px] font-bold text-white">
                       {subMode === 'agent' ? `Agent ${APP_BRAND.name}` : `Copilote ${APP_BRAND.name}`}
                     </p>
@@ -897,7 +910,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                           }.`}
                     </p>
                   </div>
-                  <div className="space-y-2">
+                  <div className="border-y border-white/[0.08] divide-y divide-white/[0.07]">
                     {(subMode === 'agent' ? agentQuickPrompts : quickPrompts).map((qp) => (
                       <button
                         key={qp.label}
@@ -908,11 +921,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                             subMode === 'agent' ? 'agent' : undefined
                           )
                         }
-                        className={`w-full text-left px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-xs text-slate-200 transition-colors ${
-                          subMode === 'agent'
-                            ? 'hover:bg-violet-400/12 hover:border-violet-400/35'
-                            : 'hover:bg-sky-400/12 hover:border-sky-400/35'
-                        }`}
+                        className="w-full text-left px-1 py-2.5 text-xs text-slate-200 hover:bg-white/[0.03] transition-colors"
                       >
                         <span
                           className={`font-semibold block ${
@@ -937,7 +946,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                     }`}
                   >
                     {msg.steps && msg.steps.length > 0 && (
-                      <div className="max-w-[95%] w-full rounded-xl bg-[#050811]/90 border border-white/[0.08] p-2 space-y-1">
+                      <div className="max-w-[95%] w-full rounded-xl bg-white/[0.03] border border-white/[0.07] px-2.5 py-1.5 space-y-1">
                         {msg.steps.map((step) => (
                           <div
                             key={step.id}
@@ -957,7 +966,7 @@ export const AssistantView: React.FC<Props> = React.memo(
                               {formatAgentToolLabel(step)}
                             </span>
                             <span className="text-slate-400 truncate flex-1">{step.summary}</span>
-                            <span className="font-mono text-[9.5px] text-slate-500 shrink-0">
+                            <span className="font-mono text-[9.5px] text-slate-500 shrink-0 tabular-nums">
                               {step.durationMs}ms
                             </span>
                           </div>
@@ -968,19 +977,19 @@ export const AssistantView: React.FC<Props> = React.memo(
                     <div
                       className={`max-w-[92%] rounded-2xl px-3 py-2.5 text-xs leading-relaxed break-words ${
                         msg.role === 'user'
-                          ? 'bg-sky-400/20 border border-sky-400/35 text-sky-50 whitespace-pre-wrap'
-                          : 'bg-white/[0.05] border border-white/[0.08] text-slate-100'
+                          ? 'bg-sky-400/18 border border-sky-400/30 text-sky-50 whitespace-pre-wrap'
+                          : 'bg-white/[0.04] border border-white/[0.07] text-slate-100'
                       }`}
                     >
                       {msg.role === 'model' ? <ChatMarkdown content={msg.text} /> : msg.text}
                     </div>
 
                     {msg.actions && msg.actions.length > 0 && (
-                      <div className="max-w-[95%] flex flex-wrap gap-1.5">
+                      <div className="max-w-[95%] flex flex-wrap gap-x-3 gap-y-1 px-1">
                         {msg.actions.map((act) => (
                           <span
                             key={act.id}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10.5px] text-emerald-200"
+                            className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-300"
                           >
                             <MorphIcon icon={Check} size={10} reducedMotion="user" />
                             <span>{formatAgentActionLabel(act)}</span>
@@ -991,18 +1000,18 @@ export const AssistantView: React.FC<Props> = React.memo(
 
                     {/* Grounding Source Links (Web Search / Google Maps) */}
                     {msg.sources && msg.sources.length > 0 && (
-                      <div className="max-w-[95%] w-full space-y-1">
-                        <span className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      <div className="max-w-[95%] w-full space-y-1 pt-0.5">
+                        <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-slate-400 px-0.5">
                           Sources vérifiées ({msg.sources.length})
                         </span>
-                        <div className="flex flex-col gap-1">
+                        <div className="border-y border-white/[0.08] divide-y divide-white/[0.06]">
                           {msg.sources.map((src) => (
                             <a
                               key={src.uri}
                               href={src.uri}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2.5 py-1.5 rounded-xl bg-[#050811]/90 hover:bg-sky-400/15 border border-white/10 hover:border-sky-400/40 flex items-start gap-2 transition-colors"
+                              className="py-1.5 px-1 hover:bg-white/[0.03] flex items-start gap-2 transition-colors"
                             >
                               <MorphIcon
                                 icon={src.type === 'maps' ? MapPin : Globe}
@@ -1043,7 +1052,7 @@ export const AssistantView: React.FC<Props> = React.memo(
               {voiceOpen && (
                 <div
                   data-voice-live-panel="open"
-                  className="rounded-2xl bg-[#0a1222] border border-emerald-400/30 p-3 space-y-3 phi-enter-up"
+                  className="orbis-section border-emerald-400/25 p-3 space-y-3 phi-enter-up"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">

@@ -7,7 +7,6 @@ import {
   MapPin,
   Search,
   ShieldAlert,
-  Sparkles,
 } from 'lucide-react';
 import { researchSite } from '../services/api';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -101,99 +100,103 @@ export const SiteResearchPanel: React.FC<Props> = React.memo(({ analysis, select
           e.preventDefault();
           void handleRunResearch();
         }}
-        className="spatial-card rounded-2xl p-3.5 space-y-2.5"
+        className="orbis-section overflow-hidden"
       >
-        <div className="flex items-start justify-between gap-2">
+        <div className="p-3.5 space-y-2.5">
           <div className="min-w-0">
             <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
-              <Globe size={14} className="text-indigo-300 shrink-0" />
+              <Globe size={14} className="text-sky-400 shrink-0" />
               <span className="truncate">{t('research.title')}</span>
             </h2>
             <p className="text-[10.5px] text-slate-400 mt-0.5">{t('research.subtitle')}</p>
           </div>
-          <span className="text-[10px] font-mono text-indigo-300 shrink-0">gemini-helium</span>
-        </div>
 
-        {activeCoords ? (
-          <div className="px-2.5 py-1.5 rounded-xl bg-[#050811] border border-white/[0.08] flex items-center gap-1.5 text-[11px] text-slate-200">
-            <MapPin size={12} className="text-sky-400 shrink-0" />
-            <span className="truncate font-medium">
-              {activeCoords.name || `${activeCoords.lat.toFixed(3)}°, ${activeCoords.lon.toFixed(3)}°`}
-            </span>
-          </div>
-        ) : (
-          <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 border border-amber-400/25 text-[11px] text-amber-100">
-            {t('telemetry.waitingZoneDesc')}
-          </div>
-        )}
+          {activeCoords ? (
+            <div className="py-1.5 border-y border-white/[0.07] flex items-center gap-1.5 text-[11px] text-slate-200">
+              <MapPin size={12} className="text-sky-400 shrink-0" />
+              <span
+                className={`truncate font-medium ${
+                  activeCoords.name ? '' : 'font-mono tabular-nums'
+                }`}
+              >
+                {activeCoords.name || `${activeCoords.lat.toFixed(3)}°, ${activeCoords.lon.toFixed(3)}°`}
+              </span>
+            </div>
+          ) : (
+            <p className="py-1.5 border-y border-white/[0.07] text-[11px] text-amber-200">
+              {t('telemetry.waitingZoneDesc')}
+            </p>
+          )}
 
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={focusTopic}
-            onChange={(e) => setFocusTopic(e.target.value)}
-            placeholder={t('research.topicPlaceholder')}
-            aria-label={t('research.title')}
-            className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#050811] border border-white/10 focus:border-indigo-400/60 focus:outline-none text-xs text-white placeholder-slate-500"
-          />
-          <button
-            type="submit"
-            disabled={!activeCoords || loading}
-            data-testid="run-site-research-btn"
-            className="min-h-[40px] px-3.5 rounded-xl bg-indigo-400 hover:bg-indigo-300 text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 disabled:opacity-40 shrink-0 whitespace-nowrap"
-          >
-            {loading ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
-            <span>{loading ? t('research.running') : t('research.run')}</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {chips.map((chip) => (
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={focusTopic}
+              onChange={(e) => setFocusTopic(e.target.value)}
+              placeholder={t('research.topicPlaceholder')}
+              aria-label={t('research.title')}
+              className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-white/[0.04] border border-white/[0.09] focus:border-sky-400/55 focus:outline-none text-xs text-white placeholder-slate-500"
+            />
             <button
-              key={chip}
-              type="button"
+              type="submit"
               disabled={!activeCoords || loading}
-              onClick={() => void handleRunResearch(chip)}
-              className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.04] hover:bg-indigo-400/15 border border-white/[0.08] text-[10.5px] text-slate-200 transition-colors disabled:opacity-40"
+              data-testid="run-site-research-btn"
+              className="min-h-[40px] px-3.5 rounded-xl bg-sky-400/18 hover:bg-sky-400/26 border border-sky-400/35 text-sky-100 font-semibold text-xs inline-flex items-center gap-1.5 disabled:opacity-40 shrink-0 whitespace-nowrap transition-colors"
             >
-              {chip}
+              {loading ? <Loader2 size={13} className="animate-spin text-sky-300" /> : <Search size={13} className="text-sky-300" />}
+              <span>{loading ? t('research.running') : t('research.run')}</span>
             </button>
-          ))}
+          </div>
+        </div>
+
+        <div className="orbis-inset-strip border-t border-white/[0.07]">
+          <div className="px-3.5 py-2 flex flex-wrap items-center gap-1">
+            {chips.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={!activeCoords || loading}
+                onClick={() => void handleRunResearch(chip)}
+                className="min-h-[28px] px-2.5 rounded-lg text-[10.5px] font-medium text-slate-300 hover:text-sky-200 hover:bg-white/[0.06] transition-colors disabled:opacity-40"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          {!report && !loading && !error && (
+            <div className="px-3.5 py-3 border-t border-white/[0.06] space-y-1">
+              <h3 className="text-[11px] font-semibold text-slate-200">{t('research.emptyTitle')}</h3>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                {t('research.emptyDesc')}
+              </p>
+            </div>
+          )}
         </div>
       </form>
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2.5 text-xs text-rose-100 flex items-start gap-2"
+          className="rounded-xl bg-rose-500/12 border border-rose-500/30 px-3 py-2.5 text-xs text-rose-100 flex items-start gap-2"
         >
           <AlertTriangle size={14} className="text-rose-300 shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
       )}
 
-      {!report && !loading && !error && (
-        <div className="spatial-card rounded-2xl p-5 text-center space-y-2">
-          <div className="w-10 h-10 rounded-xl bg-indigo-400/15 border border-indigo-400/30 flex items-center justify-center mx-auto text-indigo-300">
-            <Sparkles size={18} />
-          </div>
-          <h3 className="text-xs font-bold text-white">{t('research.emptyTitle')}</h3>
-          <p className="text-[11px] text-slate-400 leading-relaxed max-w-[300px] mx-auto">
-            {t('research.emptyDesc')}
-          </p>
-        </div>
-      )}
-
       {report && (
-        <div className="space-y-2.5" data-testid="site-research-report">
-          <div className="spatial-card rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono text-indigo-300">
-              <span className="truncate">{report.placeName}</span>
-              <span className="shrink-0">{report.citations.length} citations</span>
+        <div className="space-y-3" data-testid="site-research-report">
+          <div className="orbis-section p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-sky-300">
+              <span className="truncate font-semibold">{report.placeName}</span>
+              <span className="shrink-0 font-mono text-[10px] text-slate-400 tabular-nums">
+                {report.citations.length} citations
+              </span>
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
+              <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-400">
                 {t('research.summary')}
               </h3>
               <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
@@ -202,8 +205,8 @@ export const SiteResearchPanel: React.FC<Props> = React.memo(({ analysis, select
             </div>
 
             {report.geologicalSetting && (
-              <div className="space-y-1 pt-2 border-t border-white/[0.06]">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+              <div className="space-y-1 pt-2.5 border-t border-white/[0.07]">
+                <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-400">
                   {t('research.geology')}
                 </h3>
                 <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
@@ -213,8 +216,8 @@ export const SiteResearchPanel: React.FC<Props> = React.memo(({ analysis, select
             )}
 
             {report.hazardsAndMonitoring && (
-              <div className="space-y-1 pt-2 border-t border-white/[0.06]">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1">
+              <div className="space-y-1 pt-2.5 border-t border-white/[0.07]">
+                <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-400 flex items-center gap-1">
                   <ShieldAlert size={12} />
                   <span>{t('research.hazards')}</span>
                 </h3>
@@ -225,8 +228,8 @@ export const SiteResearchPanel: React.FC<Props> = React.memo(({ analysis, select
             )}
 
             {report.keyFindings.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+              <div className="space-y-1.5 pt-2.5 border-t border-white/[0.07]">
+                <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                   {t('research.keyFindings')}
                 </h3>
                 <ul className="space-y-1 list-disc list-inside text-xs text-slate-200">
@@ -241,24 +244,26 @@ export const SiteResearchPanel: React.FC<Props> = React.memo(({ analysis, select
           </div>
 
           {report.citations.length > 0 && (
-            <div className="spatial-card rounded-2xl p-3.5 space-y-2">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-                {t('research.citations')} ({report.citations.length})
-              </h3>
-              <div className="space-y-1.5">
+            <div className="orbis-section overflow-hidden">
+              <div className="px-3.5 py-2.5 border-b border-white/[0.07]">
+                <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                  {t('research.citations')} ({report.citations.length})
+                </h3>
+              </div>
+              <div className="divide-y divide-white/[0.07]">
                 {report.citations.map((cit) => (
                   <a
                     key={cit.url}
                     href={cit.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="block p-2.5 rounded-xl bg-[#050811] border border-white/[0.08] hover:border-sky-400/45 transition-colors"
+                    className="block px-3.5 py-2.5 hover:bg-white/[0.03] transition-colors"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-xs font-semibold text-sky-200 leading-snug line-clamp-2">
                         {cit.title}
                       </span>
-                      <ExternalLink size={13} className="text-sky-400 shrink-0 mt-0.5" />
+                      <ExternalLink size={12} className="text-slate-400 shrink-0 mt-0.5" />
                     </div>
                     {cit.snippet && (
                       <p className="text-[10.5px] text-slate-400 mt-1 line-clamp-2">{cit.snippet}</p>
@@ -271,11 +276,11 @@ export const SiteResearchPanel: React.FC<Props> = React.memo(({ analysis, select
           )}
 
           {report.searchQueries.length > 0 && (
-            <div className="px-2 text-[10px] font-mono text-slate-400 flex flex-wrap gap-1.5">
-              <span className="text-slate-500">{t('research.queries')}:</span>
+            <div className="px-1 text-[10px] font-mono text-slate-500 flex flex-wrap gap-x-2 gap-y-1">
+              <span>{t('research.queries')}:</span>
               {report.searchQueries.map((q) => (
-                <span key={q} className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.06]">
-                  {q}
+                <span key={q} className="text-slate-400">
+                  · {q}
                 </span>
               ))}
             </div>

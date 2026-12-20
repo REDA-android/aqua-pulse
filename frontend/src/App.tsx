@@ -78,35 +78,36 @@ import type { LabSectionId } from './components/ScienceLabView';
 import type { AlphaEarthRequestOptions } from './components/AlphaEarthCard';
 import { MapCanvas } from './components/MapCanvas';
 import { useNetworkProfile } from './hooks/useNetworkProfile';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const TelemetryView = React.lazy(() =>
+const TelemetryView = lazyWithRetry(() =>
   import('./components/TelemetryView').then((m) => ({ default: m.TelemetryView }))
 );
-const SatelliteView = React.lazy(() =>
+const SatelliteView = lazyWithRetry(() =>
   import('./components/SatelliteView').then((m) => ({ default: m.SatelliteView }))
 );
-const CatalogView = React.lazy(() =>
+const CatalogView = lazyWithRetry(() =>
   import('./components/CatalogView').then((m) => ({ default: m.CatalogView }))
 );
-const ScienceLabView = React.lazy(() =>
+const ScienceLabView = lazyWithRetry(() =>
   import('./components/ScienceLabView').then((m) => ({ default: m.ScienceLabView }))
 );
-const AssistantView = React.lazy(() =>
+const AssistantView = lazyWithRetry(() =>
   import('./components/AssistantView').then((m) => ({ default: m.AssistantView }))
 );
-const MonitoringView = React.lazy(() =>
+const MonitoringView = lazyWithRetry(() =>
   import('./components/MonitoringView').then((m) => ({ default: m.MonitoringView }))
 );
-const PhoneShell = React.lazy(() =>
+const PhoneShell = lazyWithRetry(() =>
   import('./components/phone/PhoneShell').then((m) => ({ default: m.PhoneShell }))
 );
-const PhoneAssistantScreen = React.lazy(() =>
+const PhoneAssistantScreen = lazyWithRetry(() =>
   import('./components/phone/PhoneAssistantScreen').then((m) => ({ default: m.PhoneAssistantScreen }))
 );
-const TabletShell = React.lazy(() =>
+const TabletShell = lazyWithRetry(() =>
   import('./components/tablet/TabletShell').then((m) => ({ default: m.TabletShell }))
 );
-const DesktopShell = React.lazy(() =>
+const DesktopShell = lazyWithRetry(() =>
   import('./components/desktop/DesktopShell').then((m) => ({ default: m.DesktopShell }))
 );
 import { useFirebaseAuth } from './contexts/FirebaseAuthContext';

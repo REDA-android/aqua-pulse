@@ -13,10 +13,16 @@
     "lint": "tsc -p tsconfig.json --noEmit && tsc -p frontend/tsconfig.json --noEmit"
   },
   "dependencies": {
+    "3d-tiles-renderer": "^0.5.5",
+    "@deck.gl/core": "^9.4.2",
+    "@deck.gl/layers": "^9.4.2",
+    "@deck.gl/mapbox": "^9.4.2",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/earthengine": "^1.7.55",
     "@google/genai": "^3.6.1",
+    "@turf/turf": "^7.5.1",
     "@types/dompurify": "^3.0.5",
+    "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",
     "@vis.gl/react-google-maps": "^1.10.2",
     "cors": "^2.8.5",
@@ -37,6 +43,7 @@
     "react-dom": "^19.0.0",
     "recharts": "^3.11.3",
     "sharp": "^0.35.6",
+    "three": "^0.187.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {

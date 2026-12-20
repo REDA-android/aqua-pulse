@@ -131,32 +131,31 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
     return (
       <div className="space-y-3" data-testid="vector-layers-studio">
         {/* Header & Generate Bar */}
-        <div className="spatial-card rounded-2xl p-3.5 space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
-                <Layers size={14} className="text-emerald-400 shrink-0" />
-                <span className="truncate">{t('vector.title')}</span>
-              </h2>
-              <p className="text-[10.5px] text-slate-400 mt-0.5">{t('vector.subtitle')}</p>
-            </div>
-            {doc && (
-              <span className="text-[10px] font-mono text-emerald-300 shrink-0">{doc.model}</span>
-            )}
+        <div className="orbis-section p-3.5 space-y-2.5">
+          <div className="min-w-0">
+            <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Layers size={14} className="text-sky-400 shrink-0" />
+              <span className="truncate">{t('vector.title')}</span>
+            </h2>
+            <p className="text-[10.5px] text-slate-400 mt-0.5">{t('vector.subtitle')}</p>
           </div>
 
           {activeCoords ? (
-            <div className="px-2.5 py-1.5 rounded-xl bg-[#050811] border border-white/[0.08] flex items-center gap-1.5 text-[11px] text-slate-200">
+            <div className="py-1.5 border-y border-white/[0.07] flex items-center gap-1.5 text-[11px] text-slate-200">
               <MapPin size={12} className="text-sky-400 shrink-0" />
-              <span className="truncate font-medium">
+              <span
+                className={`truncate font-medium ${
+                  activeCoords.name ? '' : 'font-mono tabular-nums'
+                }`}
+              >
                 {activeCoords.name ||
                   `${activeCoords.lat.toFixed(3)}°, ${activeCoords.lon.toFixed(3)}°`}
               </span>
             </div>
           ) : (
-            <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 border border-amber-400/25 text-[11px] text-amber-100">
+            <p className="py-1.5 border-y border-white/[0.07] text-[11px] text-amber-200">
               {t('telemetry.waitingZoneDesc')}
-            </div>
+            </p>
           )}
 
           <div className="flex items-center gap-2">
@@ -165,12 +164,12 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
               disabled={!activeCoords || loading}
               onClick={() => void handleGenerate()}
               data-testid="vector-generate-btn"
-              className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+              className="flex-1 min-h-[40px] px-3 rounded-xl bg-sky-400/18 hover:bg-sky-400/26 border border-sky-400/35 text-sky-100 font-semibold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap transition-colors"
             >
               {loading ? (
-                <Loader2 size={14} className="animate-spin" />
+                <Loader2 size={14} className="animate-spin text-sky-300" />
               ) : (
-                <RefreshCw size={14} />
+                <RefreshCw size={14} className="text-sky-300" />
               )}
               <span>{doc ? t('vector.regenerate') : t('vector.generate')}</span>
             </button>
@@ -180,7 +179,7 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
               disabled={!liveSvg}
               onClick={handleExportSvg}
               data-testid="vector-export-btn"
-              className="min-h-[40px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-slate-100 font-semibold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+              className="min-h-[40px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] text-slate-100 font-semibold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap transition-colors"
             >
               <Download size={14} />
               <span>{t('vector.exportSvg')}</span>
@@ -201,12 +200,12 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
         {/* Interactive Sanitized SVG Canvas */}
         {liveSvg ? (
           <div
-            className="spatial-card rounded-2xl p-2 overflow-hidden"
+            className="orbis-section p-2 overflow-hidden"
             data-testid="vector-svg-preview"
             dangerouslySetInnerHTML={{ __html: liveSvg }}
           />
         ) : !loading && !activeCoords ? (
-          <div className="spatial-card rounded-2xl p-5 text-center space-y-2">
+          <div className="orbis-section p-6 text-center space-y-2">
             <h3 className="text-xs font-bold text-white">{t('vector.emptyTitle')}</h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">{t('vector.emptyDesc')}</p>
           </div>
@@ -214,24 +213,22 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
 
         {/* Editable Layer Stack */}
         {layers.length > 0 && (
-          <div className="spatial-card rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
+          <div className="orbis-section overflow-hidden">
+            <div className="px-3.5 py-2.5 border-b border-white/[0.07] flex items-center justify-between">
+              <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 tabular-nums">
                 {t('vector.layers')} ({layers.filter((l) => l.visible).length}/{layers.length})
               </h3>
             </div>
 
-            <div className="space-y-1.5" data-testid="vector-layer-list">
+            <div className="divide-y divide-white/[0.07]" data-testid="vector-layer-list">
               {layers.map((layer, index) => {
                 const isSelected = activeLayer?.id === layer.id;
                 return (
                   <div
                     key={layer.id}
                     data-layer-row={layer.id}
-                    className={`rounded-xl border p-2 transition-colors ${
-                      isSelected
-                        ? 'bg-sky-500/10 border-sky-400/45'
-                        : 'bg-[#050811] border-white/[0.08]'
+                    className={`px-3 py-1.5 transition-colors ${
+                      isSelected ? 'bg-sky-500/[0.09]' : 'hover:bg-white/[0.025]'
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
@@ -246,7 +243,7 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
                             : `${t('vector.visible')} ${layer.name}`
                         }
                         data-testid={`toggle-layer-${layer.id}`}
-                        className="min-w-[40px] min-h-[40px] rounded-lg bg-white/[0.05] hover:bg-white/10 flex items-center justify-center text-slate-200 shrink-0"
+                        className="min-w-[38px] min-h-[38px] rounded-lg hover:bg-white/[0.07] flex items-center justify-center text-slate-200 shrink-0"
                       >
                         {layer.visible ? (
                           <Eye size={14} className="text-emerald-300" />
@@ -258,10 +255,10 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
                       <button
                         type="button"
                         onClick={() => setSelectedLayerId(layer.id)}
-                        className="flex-1 min-w-0 min-h-[40px] px-1.5 text-left flex items-center gap-2"
+                        className="flex-1 min-w-0 min-h-[38px] px-1.5 text-left flex items-center gap-2"
                       >
                         <span
-                          className="w-3 h-3 rounded-full shrink-0 border border-white/25"
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: layer.color }}
                         />
                         <span
@@ -273,7 +270,7 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
                         </span>
                       </button>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
                           disabled={index === 0}
@@ -281,7 +278,7 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
                             setLayers((prev) => moveVectorLayer(prev, layer.id, 'up'))
                           }
                           aria-label={`${t('vector.moveUp')} ${layer.name}`}
-                          className="min-w-[36px] min-h-[36px] rounded-lg bg-white/[0.04] hover:bg-white/10 flex items-center justify-center text-slate-300 disabled:opacity-30"
+                          className="min-w-[34px] min-h-[34px] rounded-lg hover:bg-white/[0.08] flex items-center justify-center text-slate-300 disabled:opacity-30"
                         >
                           <ArrowUp size={13} />
                         </button>
@@ -292,7 +289,7 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
                             setLayers((prev) => moveVectorLayer(prev, layer.id, 'down'))
                           }
                           aria-label={`${t('vector.moveDown')} ${layer.name}`}
-                          className="min-w-[36px] min-h-[36px] rounded-lg bg-white/[0.04] hover:bg-white/10 flex items-center justify-center text-slate-300 disabled:opacity-30"
+                          className="min-w-[34px] min-h-[34px] rounded-lg hover:bg-white/[0.08] flex items-center justify-center text-slate-300 disabled:opacity-30"
                         >
                           <ArrowDown size={13} />
                         </button>
@@ -307,9 +304,9 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
 
         {/* Active Layer Color & Label Text Editor */}
         {activeLayer && (
-          <div className="spatial-card rounded-2xl p-3.5 space-y-3" data-testid="vector-active-editor">
+          <div className="orbis-section p-3.5 space-y-3" data-testid="vector-active-editor">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-300 flex items-center gap-1.5">
                 <Palette size={12} className="text-sky-400" />
                 <span>
                   {activeLayer.name} · {t('vector.color')}
@@ -336,8 +333,8 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
             </div>
 
             {activeLayer.labels.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-white/[0.07]">
-                <span className="text-[10.5px] font-mono text-slate-400 block">
+              <div className="space-y-1.5 pt-2.5 border-t border-white/[0.07]">
+                <span className="text-[10px] font-mono text-slate-400 block">
                   {t('vector.labels')}
                 </span>
                 {activeLayer.labels.map((lbl) => (
@@ -352,7 +349,7 @@ export const EditableVectorLayersPanel: React.FC<Props> = React.memo(
                     }
                     aria-label={`Label ${lbl.id}`}
                     data-testid={`edit-label-${lbl.id}`}
-                    className="w-full h-9 px-2.5 rounded-xl bg-[#050811] border border-white/10 focus:border-emerald-400/60 focus:outline-none text-xs text-white"
+                    className="w-full h-9 px-2.5 rounded-xl bg-white/[0.04] border border-white/[0.09] focus:border-sky-400/55 focus:outline-none text-xs text-white"
                   />
                 ))}
               </div>

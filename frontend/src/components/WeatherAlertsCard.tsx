@@ -22,23 +22,23 @@ interface Props {
 function severityMeta(severity: WeatherAlert['severity']) {
   if (severity === 'critical') {
     return {
-      container: 'bg-rose-500/12 border-rose-400/40',
-      badge: 'bg-rose-500/25 text-rose-200 border-rose-400/45',
+      accent: 'border-rose-400/70',
+      text: 'text-rose-300',
       label: 'Critique',
       iconColor: 'text-rose-400',
     };
   }
   if (severity === 'high') {
     return {
-      container: 'bg-amber-500/12 border-amber-400/35',
-      badge: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
+      accent: 'border-amber-400/70',
+      text: 'text-amber-300',
       label: 'Élevée',
       iconColor: 'text-amber-400',
     };
   }
   return {
-    container: 'bg-sky-500/10 border-sky-400/30',
-    badge: 'bg-sky-500/20 text-sky-200 border-sky-400/35',
+    accent: 'border-sky-400/60',
+    text: 'text-sky-300',
     label: 'Vigilance',
     iconColor: 'text-sky-300',
   };
@@ -69,7 +69,6 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
   const wxUnavailable = Boolean(weathernext.degraded && weathernext.series.length === 0);
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
-  // Mobile-only compact collapsible weather alert strip so 2x2 KPIs stay visible above the fold
   if (isPhone) {
     const hasCritical = alerts.some((a) => a.severity === 'critical');
     const hasAlerts = alerts.length > 0;
@@ -79,15 +78,21 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
       ? normalizeUnavailableLabel(current.weather_label)
       : 'Donnée indisponible';
 
+    const statusLabel = wxUnavailable
+      ? 'Indisponible'
+      : hasAlerts
+      ? `${alerts.length} alerte${alerts.length > 1 ? 's' : ''}`
+      : 'Nominal';
+
+    const statusColor = hasCritical
+      ? 'text-rose-300'
+      : hasAlerts || wxUnavailable
+      ? 'text-amber-300'
+      : 'text-emerald-300';
+
     return (
       <div
-        className={`spatial-card rounded-2xl overflow-hidden border ${
-          hasCritical
-            ? 'border-rose-400/40'
-            : hasAlerts || wxUnavailable
-            ? 'border-amber-400/40'
-            : 'border-white/[0.1]'
-        }`}
+        className="orbis-section overflow-hidden"
         aria-label="Alertes météo temps réel WeatherNext"
         data-testid="mobile-weather-alerts"
       >
@@ -95,40 +100,22 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
           type="button"
           onClick={() => setMobileExpanded((v) => !v)}
           aria-expanded={mobileExpanded}
-          className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
+          className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/[0.03]"
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <MorphIcon
               icon={hasAlerts || wxUnavailable ? AlertTriangle : ShieldCheck}
               size={15}
-              className={
-                hasCritical
-                  ? 'text-rose-400 shrink-0'
-                  : hasAlerts || wxUnavailable
-                  ? 'text-amber-400 shrink-0'
-                  : 'text-emerald-400 shrink-0'
-              }
+              className={`${statusColor} shrink-0`}
               reducedMotion="user"
             />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-xs font-semibold text-white truncate">
+              <div className="flex items-baseline justify-between gap-2 min-w-0">
+                <span className="text-xs font-medium text-white truncate">
                   Météo &amp; alertes
                 </span>
-                <span
-                  className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${
-                    hasCritical
-                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/40'
-                      : hasAlerts || wxUnavailable
-                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-                      : 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40'
-                  }`}
-                >
-                  {wxUnavailable
-                    ? 'Indisponible'
-                    : hasAlerts
-                    ? `${alerts.length} alerte${alerts.length > 1 ? 's' : ''}`
-                    : 'Nominal'}
+                <span className={`text-[11px] font-mono font-medium shrink-0 tabular-nums ${statusColor}`}>
+                  {statusLabel}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
@@ -145,32 +132,32 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
 
           <MorphIcon
             icon={ChevronDown}
-            size={16}
+            size={15}
             className={`text-slate-400 shrink-0 phi-transition ${mobileExpanded ? 'rotate-180' : ''}`}
             reducedMotion="user"
           />
         </button>
 
         {mobileExpanded && (
-          <div className="px-3.5 pb-3 pt-2 border-t border-white/[0.07] space-y-2.5 bg-[#050811]/60">
+          <div className="orbis-inset-strip px-3.5 pb-3 pt-2.5 space-y-2.5">
             {current && (
-              <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-mono tabular-nums">
-                <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-2 py-1.5">
-                  <span className="text-[9.5px] text-slate-400 block">Temp.</span>
+              <div className="orbis-hairline-grid grid-cols-3 text-[10.5px] font-mono tabular-nums">
+                <div className="orbis-cell px-2.5 py-2">
+                  <span className="text-[9.5px] uppercase tracking-wider text-slate-400 block">Temp.</span>
                   <span className="text-white font-semibold">
                     {current.temperature_c !== null ? `${current.temperature_c} °C` : 'N/A'}
                   </span>
                 </div>
-                <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-2 py-1.5">
-                  <span className="text-[9.5px] text-slate-400 block">Rafales</span>
+                <div className="orbis-cell px-2.5 py-2">
+                  <span className="text-[9.5px] uppercase tracking-wider text-slate-400 block">Rafales</span>
                   <span className="text-white font-semibold">
                     {current.wind_gusts_kmh !== null
                       ? `${Math.round(current.wind_gusts_kmh)} km/h`
                       : 'N/A'}
                   </span>
                 </div>
-                <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-2 py-1.5">
-                  <span className="text-[9.5px] text-slate-400 block">Humidité</span>
+                <div className="orbis-cell px-2.5 py-2">
+                  <span className="text-[9.5px] uppercase tracking-wider text-slate-400 block">Humidité</span>
                   <span className="text-white font-semibold">
                     {current.relative_humidity_pct !== null
                       ? `${current.relative_humidity_pct}%`
@@ -181,18 +168,18 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
             )}
 
             {alerts.length === 0 ? (
-              <p className="text-[11.5px] text-emerald-200/90 leading-snug">
+              <p className="text-[11px] text-slate-300 leading-snug">
                 Aucune alerte météo critique active sur les 7 prochains jours.
               </p>
             ) : (
-              <ul className="space-y-2" aria-label="Liste des avertissements météorologiques">
+              <ul className="divide-y divide-white/[0.06]" aria-label="Liste des avertissements météorologiques">
                 {alerts.map((alert) => {
                   const meta = severityMeta(alert.severity);
                   const Icon = iconForCategory(alert.category);
                   return (
                     <li
                       key={alert.id}
-                      className={`rounded-xl border p-2.5 space-y-1 ${meta.container}`}
+                      className="py-2 first:pt-0 last:pb-0 space-y-0.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -202,17 +189,15 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
                             className={`${meta.iconColor} shrink-0`}
                             reducedMotion="user"
                           />
-                          <span className="text-xs font-semibold text-white truncate">
+                          <span className="text-xs font-medium text-white truncate">
                             {alert.title}
                           </span>
                         </div>
-                        <span
-                          className={`text-[9.5px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md border shrink-0 ${meta.badge}`}
-                        >
-                          {alert.metric}
+                        <span className={`text-[10.5px] font-mono font-semibold shrink-0 tabular-nums ${meta.text}`}>
+                          {alert.metric} · {meta.label}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-300 leading-snug">{alert.description}</p>
+                      <p className="text-[11px] text-slate-400 leading-snug">{alert.description}</p>
                     </li>
                   );
                 })}
@@ -226,15 +211,28 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
 
   return (
     <div
-      className="spatial-card rounded-2xl p-3.5 space-y-2.5"
+      className="orbis-section p-3.5 space-y-2.5"
       aria-label="Alertes météo temps réel WeatherNext"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-          <MorphIcon icon={AlertTriangle} size={13} className="text-amber-400 shrink-0" reducedMotion="user" />
-          <span>Alertes Météo Temps Réel</span>
+        <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 flex items-center gap-1.5">
+          <MorphIcon
+            icon={alerts.length > 0 ? AlertTriangle : ShieldCheck}
+            size={13}
+            className={alerts.length > 0 ? 'text-amber-300 shrink-0' : 'text-emerald-400 shrink-0'}
+            reducedMotion="user"
+          />
+          <span>Météo &amp; Alertes</span>
         </h3>
-        <span className="text-[10px] font-mono text-slate-400">
+        <span
+          className={`text-[10.5px] font-mono tabular-nums ${
+            wxUnavailable
+              ? 'text-amber-300'
+              : alerts.length > 0
+              ? 'text-amber-300'
+              : 'text-emerald-300'
+          }`}
+        >
           {wxUnavailable
             ? 'Indisponible'
             : alerts.length > 0
@@ -243,13 +241,10 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
         </span>
       </div>
 
-      {/* Live WeatherNext Current Observation Strip */}
+      {/* Live WeatherNext Observation Strip */}
       {current && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#050811]/80 border border-white/[0.07] text-[11px]">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
-            <span className="font-semibold text-white truncate">{current.weather_label}</span>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2 border-y border-white/[0.07] text-[11px]">
+          <span className="font-medium text-white truncate">{current.weather_label}</span>
           <div className="flex items-center gap-2.5 font-mono text-[10.5px] text-slate-300 tabular-nums shrink-0">
             {current.temperature_c !== null && (
               <span className="text-white font-semibold">{current.temperature_c} °C</span>
@@ -264,54 +259,39 @@ export const WeatherAlertsCard: React.FC<Props> = React.memo(({ weathernext, isP
         </div>
       )}
 
-      {/* Critical / High / Moderate Warnings List */}
+      {/* Warnings or Nominal Status */}
       {wxUnavailable ? (
-        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-100">
-          <MorphIcon icon={AlertTriangle} size={15} className="text-amber-300 shrink-0" reducedMotion="user" />
-          <div className="min-w-0">
-            <p className="font-semibold leading-tight">Observation météo temporairement indisponible</p>
-            <p className="text-[10.5px] text-amber-200/80 mt-0.5">
-              {weathernext.warning || 'Open-Meteo HTTP 429 — les mesures satellitaires NASA restent actives.'}
-            </p>
-          </div>
+        <div className="py-1 text-[11px] text-amber-100">
+          <p className="font-medium leading-tight">Observation météo temporairement indisponible</p>
+          <p className="text-[10.5px] text-amber-200/75 mt-0.5">
+            {weathernext.warning || 'Open-Meteo HTTP 429 — les mesures satellitaires NASA restent actives.'}
+          </p>
         </div>
       ) : alerts.length === 0 ? (
-        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200">
-          <MorphIcon icon={ShieldCheck} size={15} className="text-emerald-400 shrink-0" reducedMotion="user" />
-          <div className="min-w-0">
-            <p className="font-semibold leading-tight">Aucune alerte météo critique active</p>
-            <p className="text-[10.5px] text-emerald-300/75 mt-0.5">
-              Conditions WeatherNext sous les seuils critiques sur les 7 prochains jours.
-            </p>
-          </div>
-        </div>
+        <p className="text-[11px] text-slate-400 leading-snug">
+          Aucune alerte météo critique active — conditions WeatherNext sous les seuils sur 7 jours.
+        </p>
       ) : (
-        <ul className="space-y-2" aria-label="Liste des avertissements météorologiques">
+        <ul className="divide-y divide-white/[0.06]" aria-label="Liste des avertissements météorologiques">
           {alerts.map((alert) => {
             const meta = severityMeta(alert.severity);
             const Icon = iconForCategory(alert.category);
             return (
               <li
                 key={alert.id}
-                className={`rounded-xl border p-2.5 space-y-1 ${meta.container}`}
+                className="py-2 first:pt-0 last:pb-0 space-y-0.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <MorphIcon icon={Icon} size={13} className={`${meta.iconColor} shrink-0`} reducedMotion="user" />
-                    <span className="text-xs font-semibold text-white truncate">{alert.title}</span>
+                    <span className="text-xs font-medium text-white truncate">{alert.title}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-mono text-[10px] font-bold text-white tabular-nums">
-                      {alert.metric}
-                    </span>
-                    <span
-                      className={`text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md border ${meta.badge}`}
-                    >
-                      {meta.label}
-                    </span>
+                  <div className="flex items-center gap-2 shrink-0 font-mono text-[10.5px] tabular-nums">
+                    <span className="font-semibold text-white">{alert.metric}</span>
+                    <span className={meta.text}>{meta.label}</span>
                   </div>
                 </div>
-                <p className="text-[11px] text-slate-300 leading-snug">{alert.description}</p>
+                <p className="text-[11px] text-slate-400 leading-snug">{alert.description}</p>
               </li>
             );
           })}

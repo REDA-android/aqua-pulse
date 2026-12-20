@@ -59,7 +59,7 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = React.memo(
       );
 
       const startVal = Number.isFinite(prevRef.current) ? prevRef.current : 0;
-      if (resolvedDuration <= 0 || Math.abs(value - startVal) < 1e-6) {
+      if (resolvedDuration <= 0 || Math.abs(value - startVal) < 1e-6 || startVal === 0) {
         prevRef.current = value;
         setDisplayValue(value);
         return;

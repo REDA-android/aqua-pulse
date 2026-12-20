@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   Compass,
   Database,
-  Globe,
   Layers,
   Loader2,
   LogIn,
@@ -374,33 +373,6 @@ export const PhoneShell: React.FC<Props> = React.memo(
               style={{ gap: `${topBarLayout.gapPx}px` }}
               className="aq-phone-top-actions pointer-events-auto flex items-center shrink-0"
             >
-              {/* Direct 1-Tap 3D Map Toggle */}
-              <Button
-                type="button"
-                variant={viewMode === '3d' ? 'filled' : 'glass'}
-                tint={viewMode === '3d' ? '#0284c7' : undefined}
-                size="lg"
-                onClick={() => {
-                  setQuickSearchOpen(false);
-                  setAuthSheetOpen(false);
-                  onChangeViewMode(viewMode === '3d' ? '2d' : '3d');
-                }}
-                aria-pressed={viewMode === '3d'}
-                aria-label={viewMode === '3d' ? 'Revenir à la carte 2D' : 'Activer la carte Globe 3D'}
-                data-testid="phone-3d-toggle-btn"
-                icon={
-                  <MorphIcon
-                    icon={Globe}
-                    size={15}
-                    className={viewMode === '3d' ? 'text-white' : 'text-sky-400'}
-                    reducedMotion="user"
-                  />
-                }
-                className="aq-glisse-btn !h-11 !px-2.5 shrink-0"
-              >
-                3D
-              </Button>
-
               {/* Basemaps & Layers Drawer */}
               <Button
                 type="button"
@@ -621,7 +593,7 @@ export const PhoneShell: React.FC<Props> = React.memo(
               }}
               className="border-b border-white/[0.08] bg-[#070b15] flex items-center justify-between gap-2 shrink-0"
             >
-              <div className="flex items-center gap-1 min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={onSelectMap}
@@ -630,23 +602,29 @@ export const PhoneShell: React.FC<Props> = React.memo(
                 >
                   <MorphIcon icon={ChevronLeft} size={20} reducedMotion="user" />
                 </button>
-                <h1 className="text-[15px] font-bold text-white truncate leading-none">
-                  {t(TAB_TITLE_KEYS[activeTab])}
-                </h1>
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-[15px] font-bold text-white truncate leading-tight">
+                    {t(TAB_TITLE_KEYS[activeTab])}
+                  </h1>
+                  {locationTitle && activeTab !== 'catalog' && (
+                    <p
+                      className={`text-[11px] text-slate-400 truncate leading-tight mt-0.5 ${
+                        analysis?.location.name || selectedCoords?.name ? '' : 'font-mono tabular-nums'
+                      }`}
+                    >
+                      {locationTitle}
+                    </p>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0 pr-1">
-                {locationTitle && (activeTab === 'satellite' || activeTab === 'lab') && (
-                  <span className="max-w-[115px] px-2 py-1 rounded-lg bg-white/[0.05] border border-white/[0.08] text-[10.5px] font-medium text-slate-300 truncate">
-                    {locationTitle}
-                  </span>
-                )}
+              <div className="flex items-center gap-1 shrink-0 pr-1">
                 {selectedCoords && activeTab === 'telemetry' && (
                   <button
                     type="button"
                     onClick={onReset}
                     aria-label={t('action.resetZone')}
-                    className="min-w-[40px] min-h-[40px] rounded-xl bg-white/[0.05] text-slate-300 active:bg-white/15 flex items-center justify-center shrink-0"
+                    className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-white active:bg-white/10 flex items-center justify-center shrink-0 transition-colors"
                   >
                     <MorphIcon icon={RotateCcw} size={15} reducedMotion="user" />
                   </button>

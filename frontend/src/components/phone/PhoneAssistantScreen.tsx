@@ -854,21 +854,23 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
           <div
             role="tablist"
             aria-label="Modes de l'Assistant Mobile"
-            className="flex-1 grid grid-cols-4 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]"
+            className="orbis-section !rounded-xl flex-1 grid grid-cols-[minmax(0,0.88fr)_minmax(0,0.92fr)_minmax(0,0.88fr)_minmax(0,1.32fr)] gap-0.5 p-1"
           >
             <button
               type="button"
               role="tab"
               onClick={() => setSubMode('chat')}
               aria-selected={subMode === 'chat'}
-              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
+              className={`min-h-[36px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1 min-w-0 whitespace-nowrap phi-transition ${
                 subMode === 'chat'
-                  ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
-                  : 'text-slate-400'
+                  ? 'bg-white/[0.1] text-sky-300'
+                  : 'text-slate-400 active:text-slate-200'
               }`}
             >
-              <MorphIcon icon={MessageSquare} size={12} reducedMotion="user" />
-              <span className="truncate">{t('assistant.chat')}</span>
+              <span className="hidden sm:inline-flex shrink-0">
+                <MorphIcon icon={MessageSquare} size={12} reducedMotion="user" />
+              </span>
+              <span>{t('assistant.chat')}</span>
             </button>
             <button
               type="button"
@@ -876,28 +878,32 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               onClick={() => setSubMode('agent')}
               aria-selected={subMode === 'agent'}
               data-testid="phone-assistant-agent-tab"
-              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
+              className={`min-h-[36px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1 min-w-0 whitespace-nowrap phi-transition ${
                 subMode === 'agent'
-                  ? 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/40'
-                  : 'text-slate-400'
+                  ? 'bg-white/[0.1] text-violet-300'
+                  : 'text-slate-400 active:text-slate-200'
               }`}
             >
-              <MorphIcon icon={Bot} size={12} reducedMotion="user" />
-              <span className="truncate">{t('assistant.agent')}</span>
+              <span className="hidden sm:inline-flex shrink-0">
+                <MorphIcon icon={Bot} size={12} reducedMotion="user" />
+              </span>
+              <span>{t('assistant.agent')}</span>
             </button>
             <button
               type="button"
               role="tab"
               onClick={() => setSubMode('brief')}
               aria-selected={subMode === 'brief'}
-              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
+              className={`min-h-[36px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1 min-w-0 whitespace-nowrap phi-transition ${
                 subMode === 'brief'
-                  ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
-                  : 'text-slate-400'
+                  ? 'bg-white/[0.1] text-emerald-300'
+                  : 'text-slate-400 active:text-slate-200'
               }`}
             >
-              <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
-              <span className="truncate">{t('assistant.brief')}</span>
+              <span className="hidden sm:inline-flex shrink-0">
+                <MorphIcon icon={Sparkles} size={12} reducedMotion="user" />
+              </span>
+              <span>{t('assistant.brief')}</span>
             </button>
             <button
               type="button"
@@ -905,14 +911,16 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               onClick={() => setSubMode('history')}
               aria-selected={subMode === 'history'}
               data-testid="phone-assistant-history-tab"
-              className={`min-h-[38px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1.5 min-w-0 phi-transition ${
+              className={`min-h-[36px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 px-1 min-w-0 whitespace-nowrap phi-transition ${
                 subMode === 'history'
-                  ? 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40'
-                  : 'text-slate-400'
+                  ? 'bg-white/[0.1] text-amber-300'
+                  : 'text-slate-400 active:text-slate-200'
               }`}
             >
-              <MorphIcon icon={History} size={12} reducedMotion="user" />
-              <span className="truncate">{t('assistant.history')}</span>
+              <span className="hidden sm:inline-flex shrink-0">
+                <MorphIcon icon={History} size={12} reducedMotion="user" />
+              </span>
+              <span>{t('assistant.history')}</span>
             </button>
           </div>
 
@@ -923,7 +931,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               disabled={messages.length === 0 && !chatError}
               aria-label={t('assistant.clearChat')}
               title={t('assistant.newThread')}
-              className="min-w-[40px] min-h-[40px] rounded-xl bg-white/[0.05] border border-white/[0.08] text-slate-300 active:text-rose-300 flex items-center justify-center shrink-0 disabled:opacity-35"
+              className="orbis-section !rounded-xl min-w-[40px] min-h-[40px] text-slate-300 active:text-rose-300 flex items-center justify-center shrink-0 disabled:opacity-35"
             >
               <MorphIcon icon={Trash2} size={14} reducedMotion="user" />
             </button>
@@ -947,16 +955,16 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
             data-testid="assistant-history-panel"
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden mobile-scroller px-3 py-3 space-y-3"
           >
-            <div className="spatial-card rounded-2xl p-3 space-y-1">
-              <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
-                <MorphIcon icon={History} size={14} className="text-amber-300" reducedMotion="user" />
+            <div className="orbis-section p-3.5 space-y-1">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-200 flex items-center gap-1.5">
+                <MorphIcon icon={History} size={13} className="text-amber-300" reducedMotion="user" />
                 <span>{t('assistant.historyTitle')}</span>
               </h2>
               <p className="text-[11px] text-slate-400">{t('assistant.historySubtitle')}</p>
             </div>
 
             {!user ? (
-              <div className="spatial-card rounded-2xl p-5 text-center space-y-3">
+              <div className="orbis-section p-5 text-center space-y-3">
                 <p className="text-xs text-slate-300 leading-relaxed">{t('assistant.signInPrompt')}</p>
                 <button
                   type="button"
@@ -969,89 +977,103 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               </div>
             ) : (
               <>
-                <div className="space-y-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sky-400 px-1">
-                    {t('assistant.savedChats')} ({chatSessions.length})
-                  </h3>
+                <div className="orbis-section overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-white/[0.07] flex items-center justify-between">
+                    <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-sky-400">
+                      {t('assistant.savedChats')}
+                    </h3>
+                    <span className="font-mono text-[10.5px] text-slate-400 tabular-nums">
+                      {chatSessions.length}
+                    </span>
+                  </div>
                   {chatSessions.length === 0 ? (
-                    <p className="text-xs text-slate-400 spatial-card rounded-xl p-3">
+                    <p className="text-xs text-slate-400 px-3.5 py-3">
                       {t('assistant.noChats')}
                     </p>
                   ) : (
-                    chatSessions.map((session) => (
-                      <div
-                        key={session.id}
-                        className="spatial-card rounded-xl p-2.5 flex items-center gap-2"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => void handleResumeSession(session)}
-                          disabled={loadingSessionId === session.id}
-                          className="flex-1 min-w-0 text-left space-y-0.5 py-0.5"
+                    <div className="divide-y divide-white/[0.07]">
+                      {chatSessions.map((session) => (
+                        <div
+                          key={session.id}
+                          className="px-3.5 py-2.5 flex items-center gap-2"
                         >
-                          <p className="text-xs font-semibold text-white truncate">{session.title}</p>
-                          <p className="text-[10.5px] font-mono text-slate-400 truncate">
-                            {session.lastMode.toUpperCase()}
-                            {session.placeName ? ` · ${session.placeName}` : ''} ·{' '}
-                            {new Date(session.updatedAtMs).toLocaleDateString(
-                              lang === 'en' ? 'en-US' : 'fr-FR'
-                            )}
-                          </p>
-                        </button>
-                        {loadingSessionId === session.id ? (
-                          <MorphIcon
-                            icon={Loader2}
-                            size={14}
-                            className="animate-spin text-sky-400 shrink-0"
-                            reducedMotion="user"
-                          />
-                        ) : (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteSession(session.id)}
-                            aria-label={`Supprimer ${session.title}`}
-                            className="min-w-[38px] min-h-[38px] rounded-lg bg-white/[0.05] active:bg-rose-500/20 text-slate-400 active:text-rose-300 flex items-center justify-center shrink-0"
+                            onClick={() => void handleResumeSession(session)}
+                            disabled={loadingSessionId === session.id}
+                            className="flex-1 min-w-0 text-left space-y-0.5 py-0.5"
                           >
-                            <MorphIcon icon={Trash2} size={13} reducedMotion="user" />
+                            <p className="text-xs font-semibold text-white truncate">{session.title}</p>
+                            <p className="text-[10.5px] font-mono text-slate-400 truncate">
+                              {session.lastMode.toUpperCase()}
+                              {session.placeName ? ` · ${session.placeName}` : ''} ·{' '}
+                              {new Date(session.updatedAtMs).toLocaleDateString(
+                                lang === 'en' ? 'en-US' : 'fr-FR'
+                              )}
+                            </p>
                           </button>
-                        )}
-                      </div>
-                    ))
+                          {loadingSessionId === session.id ? (
+                            <MorphIcon
+                              icon={Loader2}
+                              size={14}
+                              className="animate-spin text-sky-400 shrink-0"
+                              reducedMotion="user"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteSession(session.id)}
+                              aria-label={`Supprimer ${session.title}`}
+                              className="min-w-[38px] min-h-[38px] rounded-lg active:bg-rose-500/15 text-slate-400 active:text-rose-300 flex items-center justify-center shrink-0"
+                            >
+                              <MorphIcon icon={Trash2} size={13} reducedMotion="user" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                <div className="space-y-2 pt-1">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 px-1">
-                    {t('assistant.savedZones')} ({savedAnalyses.length})
-                  </h3>
+                <div className="orbis-section overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-white/[0.07] flex items-center justify-between">
+                    <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-emerald-400">
+                      {t('assistant.savedZones')}
+                    </h3>
+                    <span className="font-mono text-[10.5px] text-slate-400 tabular-nums">
+                      {savedAnalyses.length}
+                    </span>
+                  </div>
                   {savedAnalyses.length === 0 ? (
-                    <p className="text-xs text-slate-400 spatial-card rounded-xl p-3">
+                    <p className="text-xs text-slate-400 px-3.5 py-3">
                       {t('assistant.noZones')}
                     </p>
                   ) : (
-                    savedAnalyses.map((zone) => (
-                      <button
-                        key={zone.id}
-                        type="button"
-                        onClick={() =>
-                          onSelectSavedZone?.(zone.latitude, zone.longitude, zone.placeName)
-                        }
-                        className="w-full spatial-card rounded-xl p-2.5 text-left flex items-center justify-between gap-2 active:bg-emerald-400/10"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">
-                            {zone.placeName}
-                          </p>
-                          <p className="text-[10.5px] font-mono text-slate-400">
-                            {zone.latitude.toFixed(3)}, {zone.longitude.toFixed(3)} ·{' '}
-                            {zone.spectralIndex}
-                          </p>
-                        </div>
-                        <span className="px-2 py-1 rounded-lg bg-white/[0.06] text-xs font-mono font-bold text-sky-300 shrink-0 tabular-nums">
-                          {zone.riskScore}/100
-                        </span>
-                      </button>
-                    ))
+                    <div className="divide-y divide-white/[0.07]">
+                      {savedAnalyses.map((zone) => (
+                        <button
+                          key={zone.id}
+                          type="button"
+                          onClick={() =>
+                            onSelectSavedZone?.(zone.latitude, zone.longitude, zone.placeName)
+                          }
+                          className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 active:bg-emerald-400/10"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">
+                              {zone.placeName}
+                            </p>
+                            <p className="text-[10.5px] font-mono text-slate-400">
+                              {zone.latitude.toFixed(3)}, {zone.longitude.toFixed(3)} ·{' '}
+                              {zone.spectralIndex}
+                            </p>
+                          </div>
+                          <span className="text-xs font-mono font-bold text-sky-300 shrink-0 tabular-nums">
+                            {zone.riskScore}/100
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               </>
@@ -1065,27 +1087,22 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
               aria-live="polite"
             >
               {messages.length === 0 ? (
-                <div className="min-h-full flex flex-col justify-center gap-5 py-3">
-                  {/* Centered Compact Welcome Block */}
-                  <div className="text-center space-y-2 px-2">
-                    <div
-                      className={`w-11 h-11 rounded-2xl border flex items-center justify-center mx-auto ${
-                        subMode === 'agent'
-                          ? 'bg-violet-500/12 border-violet-400/25 text-violet-300'
-                          : 'bg-sky-500/12 border-sky-400/25 text-sky-300'
-                      }`}
-                    >
+                <div className="min-h-full flex flex-col justify-center gap-5 py-2">
+                  {/* Unboxed Scientific Welcome Header */}
+                  <div className="text-center space-y-1.5 px-2">
+                    <div className="flex items-center justify-center">
                       <MorphIcon
                         icon={subMode === 'agent' ? Bot : Sparkles}
                         size={20}
                         strokeWidth={1.8}
+                        className={subMode === 'agent' ? 'text-violet-300' : 'text-sky-300'}
                         reducedMotion="user"
                       />
                     </div>
-                    <h2 className="text-[15px] font-bold text-white">
+                    <h2 className="text-[15px] font-bold text-white tracking-tight">
                       {subMode === 'agent' ? `Agent ${APP_BRAND.name}` : `Copilote ${APP_BRAND.name}`}
                     </h2>
-                    <p className="text-xs text-slate-400 leading-relaxed max-w-[280px] mx-auto">
+                    <p className="text-xs text-slate-400 leading-relaxed max-w-[290px] mx-auto">
                       {subMode === 'agent'
                         ? `Pilotez la carte, les couches Sentinel-2 et les diagnostics terrain${
                             locationContext.placeName ? ` de ${locationContext.placeName}` : ''
@@ -1096,8 +1113,11 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                     </p>
                   </div>
 
-                  {/* Stacked Touch-Friendly Starter Prompts (zero horizontal clipping) */}
-                  <div className="space-y-2" data-testid="mobile-chat-suggestions">
+                  {/* Unified Hairline Starter Prompts List */}
+                  <div
+                    className="orbis-section overflow-hidden divide-y divide-white/[0.07]"
+                    data-testid="mobile-chat-suggestions"
+                  >
                     {(subMode === 'agent' ? agentQuickPrompts : quickPrompts).map((qp) => (
                       <button
                         key={qp.label}
@@ -1108,11 +1128,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                             subMode === 'agent' ? 'agent' : undefined
                           )
                         }
-                        className={`w-full min-h-[54px] text-left px-3.5 py-2.5 rounded-2xl spatial-card phi-transition ${
-                          subMode === 'agent'
-                            ? 'active:bg-violet-400/15 active:border-violet-400/40'
-                            : 'active:bg-sky-400/15 active:border-sky-400/40'
-                        }`}
+                        className="w-full min-h-[52px] text-left px-3.5 py-2.5 active:bg-white/[0.06] phi-transition"
                       >
                         <span
                           className={`text-[12.5px] font-semibold block ${
@@ -1137,7 +1153,7 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                     }`}
                   >
                     {msg.steps && msg.steps.length > 0 && (
-                      <div className="max-w-[92%] w-full rounded-xl bg-white/[0.03] border border-white/[0.08] p-2 space-y-1">
+                      <div className="max-w-[92%] w-full rounded-xl bg-white/[0.03] border border-white/[0.07] px-2.5 py-1.5 space-y-1">
                         {msg.steps.map((step) => (
                           <div
                             key={step.id}
@@ -1165,19 +1181,19 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                     <div
                       className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${
                         msg.role === 'user'
-                          ? 'bg-sky-400/20 border border-sky-400/40 text-sky-50 whitespace-pre-wrap'
-                          : 'bg-white/[0.05] border border-white/[0.08] text-slate-100'
+                          ? 'bg-sky-500/14 border border-sky-400/30 text-sky-50 whitespace-pre-wrap'
+                          : 'orbis-section text-slate-100'
                       }`}
                     >
                       {msg.role === 'model' ? <ChatMarkdown content={msg.text} /> : msg.text}
                     </div>
 
                     {msg.actions && msg.actions.length > 0 && (
-                      <div className="max-w-[92%] flex flex-wrap gap-1.5">
+                      <div className="max-w-[92%] flex flex-wrap gap-x-3 gap-y-1 px-0.5">
                         {msg.actions.map((act) => (
                           <span
                             key={act.id}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] text-emerald-200"
+                            className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-300/90"
                           >
                             <MorphIcon icon={Check} size={10} reducedMotion="user" />
                             <span>{formatAgentActionLabel(act)}</span>
@@ -1187,46 +1203,50 @@ export const PhoneAssistantScreen: React.FC<Props> = React.memo(
                     )}
 
                     {msg.sources && msg.sources.length > 0 && (
-                      <div className="max-w-[92%] w-full space-y-1.5">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
-                          Sources vérifiées ({msg.sources.length})
-                        </span>
-                        {msg.sources.map((src) => (
-                          <a
-                            key={src.uri}
-                            href={src.uri}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 flex items-start gap-2"
-                          >
-                            <MorphIcon
-                              icon={src.type === 'maps' ? MapPin : Globe}
-                              size={13}
-                              className={
-                                src.type === 'maps'
-                                  ? 'text-emerald-400 shrink-0 mt-0.5'
-                                  : 'text-sky-400 shrink-0 mt-0.5'
-                              }
-                              reducedMotion="user"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <span className="text-[12px] font-medium text-sky-200 line-clamp-1">
-                                {src.title}
-                              </span>
-                              {src.snippet && (
-                                <span className="block text-[11px] text-slate-400 line-clamp-2 mt-0.5">
-                                  {src.snippet}
+                      <div className="max-w-[92%] w-full orbis-section overflow-hidden">
+                        <div className="px-3 py-1.5 border-b border-white/[0.07]">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+                            Sources vérifiées ({msg.sources.length})
+                          </span>
+                        </div>
+                        <div className="divide-y divide-white/[0.07]">
+                          {msg.sources.map((src) => (
+                            <a
+                              key={src.uri}
+                              href={src.uri}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-2 flex items-start gap-2 active:bg-white/[0.05]"
+                            >
+                              <MorphIcon
+                                icon={src.type === 'maps' ? MapPin : Globe}
+                                size={13}
+                                className={
+                                  src.type === 'maps'
+                                    ? 'text-emerald-400 shrink-0 mt-0.5'
+                                    : 'text-sky-400 shrink-0 mt-0.5'
+                                }
+                                reducedMotion="user"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <span className="text-[12px] font-medium text-sky-200 line-clamp-1">
+                                  {src.title}
                                 </span>
-                              )}
-                            </div>
-                            <MorphIcon
-                              icon={ExternalLink}
-                              size={12}
-                              className="text-slate-500 shrink-0 mt-0.5"
-                              reducedMotion="user"
-                            />
-                          </a>
-                        ))}
+                                {src.snippet && (
+                                  <span className="block text-[11px] text-slate-400 line-clamp-2 mt-0.5">
+                                    {src.snippet}
+                                  </span>
+                                )}
+                              </div>
+                              <MorphIcon
+                                icon={ExternalLink}
+                                size={12}
+                                className="text-slate-500 shrink-0 mt-0.5"
+                                reducedMotion="user"
+                              />
+                            </a>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>

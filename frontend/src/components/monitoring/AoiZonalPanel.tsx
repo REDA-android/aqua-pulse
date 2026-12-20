@@ -153,7 +153,7 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
         />
 
         {/* Drawing & Import Actions */}
-        <div className="spatial-card rounded-2xl p-3.5 space-y-2.5">
+        <div className="orbis-section p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold text-white">Délimitation AOI &amp; Géométrie</h3>
@@ -227,10 +227,10 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
 
         {/* Active AOI Summary & Zonal Runner */}
         {activeAoi ? (
-          <div className="spatial-card rounded-2xl p-3.5 space-y-3 border border-emerald-400/25">
+          <div className="orbis-section p-3.5 space-y-3 border-emerald-400/25">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
                   Polygone AOI actif
                 </span>
                 <h4 className="text-xs font-bold text-white truncate">{activeAoi.name}</h4>
@@ -238,15 +238,15 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
               <button
                 type="button"
                 onClick={handleExportGeoJson}
-                className="h-7 px-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] text-[10.5px] text-slate-200 inline-flex items-center gap-1 shrink-0"
+                className="h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10.5px] text-slate-200 inline-flex items-center gap-1 shrink-0"
               >
                 <MorphIcon icon={Download} size={12} reducedMotion="user" />
                 <span>GeoJSON</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] p-2">
+            <div className="orbis-hairline-grid grid-cols-3 !rounded-xl text-center">
+              <div className="orbis-cell p-2">
                 <p className="text-[9.5px] text-slate-400">Surface</p>
                 <p className="text-xs font-bold font-mono tabular-nums text-white mt-0.5">
                   {activeAoi.areaKm2 >= 1
@@ -254,13 +254,13 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
                     : `${activeAoi.areaHa.toFixed(1)} ha`}
                 </p>
               </div>
-              <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] p-2">
+              <div className="orbis-cell p-2">
                 <p className="text-[9.5px] text-slate-400">Périmètre</p>
                 <p className="text-xs font-bold font-mono tabular-nums text-white mt-0.5">
                   {activeAoi.perimeterKm.toFixed(2)} km
                 </p>
               </div>
-              <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] p-2">
+              <div className="orbis-cell p-2">
                 <p className="text-[9.5px] text-slate-400">Sommets</p>
                 <p className="text-xs font-bold font-mono tabular-nums text-white mt-0.5">
                   {activeAoi.ring.length - 1}
@@ -300,7 +300,7 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
             </div>
           </div>
         ) : (
-          <div className="spatial-card rounded-2xl p-4 text-center text-xs text-slate-300 leading-relaxed">
+          <div className="orbis-section p-4 text-center text-xs text-slate-300 leading-relaxed">
             Dessinez un polygone ou un rectangle sur la carte, importez un GeoJSON ou créez une zone 4×4 km pour lancer les statistiques zonales réelles.
           </div>
         )}
@@ -308,7 +308,7 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
         {error && (
           <div
             role="alert"
-            className="spatial-card rounded-2xl p-3 border border-rose-500/35 bg-rose-500/10 text-xs text-rose-200 flex items-center justify-between gap-2"
+            className="orbis-section p-3 border-rose-500/35 bg-rose-500/10 text-xs text-rose-200 flex items-center justify-between gap-2"
           >
             <div className="flex items-start gap-2 min-w-0 flex-1">
               <MorphIcon icon={AlertTriangle} size={14} className="text-rose-400 shrink-0 mt-0.5" reducedMotion="user" />
@@ -328,7 +328,7 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
         )}
 
         {loading && (
-          <div className="spatial-card rounded-2xl p-4 flex items-center justify-center gap-2 text-xs text-emerald-200">
+          <div className="orbis-section p-4 flex items-center justify-center gap-2 text-xs text-emerald-200">
             <Spinner size="sm" className="text-emerald-400" />
             <span>Calcul des statistiques zonales TiTiler sur la scène la plus claire...</span>
           </div>
@@ -336,13 +336,13 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
 
         {/* Zonal Statistics Results */}
         {zonal && activeAoi && (
-          <div className="spatial-card rounded-2xl p-3.5 space-y-3">
+          <div className="orbis-section p-3.5 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h4 className="text-xs font-bold text-white">
                   Stats Zonales · {zonal.index}
                 </h4>
-                <p className="text-[10px] font-mono text-slate-400">
+                <p className="text-[10px] font-mono text-slate-400 tabular-nums">
                   {zonal.scene_date} · Nuages {zonal.cloud_cover_pct}% · {zonal.stats.valid_pixels.toLocaleString('fr-FR')} px ({zonal.stats.valid_percent}%)
                 </p>
               </div>
@@ -350,14 +350,14 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
                 type="button"
                 onClick={handleExportCsv}
                 aria-label="Exporter les statistiques zonales en CSV"
-                className="h-7 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-[10.5px] font-medium text-sky-200 inline-flex items-center gap-1 shrink-0"
+                className="h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10.5px] font-medium text-sky-200 inline-flex items-center gap-1 shrink-0"
               >
                 <MorphIcon icon={FileSpreadsheet} size={12} reducedMotion="user" />
                 <span>CSV</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 text-center">
+            <div className="orbis-hairline-grid grid-cols-3 !rounded-xl text-center">
               {[
                 { label: 'Min', val: zonal.stats.min },
                 { label: 'Médiane', val: zonal.stats.median },
@@ -366,7 +366,7 @@ export const AoiZonalPanel: React.FC<Props> = React.memo(
                 { label: 'P90', val: zonal.stats.p90 },
                 { label: 'Max', val: zonal.stats.max },
               ].map((m) => (
-                <div key={m.label} className="rounded-lg bg-white/[0.04] border border-white/[0.06] py-1.5 px-1">
+                <div key={m.label} className="orbis-cell py-2 px-1">
                   <span className="text-[9.5px] text-slate-400 block">{m.label}</span>
                   <span className="text-xs font-bold font-mono tabular-nums text-white">
                     {m.val !== null ? m.val.toFixed(3) : '—'}
